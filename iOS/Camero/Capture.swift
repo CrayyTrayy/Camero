@@ -45,6 +45,19 @@ final class Capture: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, AVC
     private let vision = DispatchQueue(label:"camero.faces",qos:.utility)
     private var detecting = false
     private var generation = 0
+    private var inFlight = 0, captures = 0
+    private var epoch = 0.0, captureFPS = 0.0
+    private func safeGains(_ input: AVCaptureDevice.WhiteBalanceGains, _ d: AVCaptureDevice, manual: Bool) -> AVCaptureDevice.WhiteBalanceGains? {
+        let limit = d.maxWhiteBalanceGain
+        guard limit.isFinite, limit >= 1 else { return nil }
+        var result = input
+        for key in [\AVCaptureDevice.WhiteBalanceGains.redGain, \.greenGain, \.blueGain] {
+            let x = input[keyPath:key]
+            guard x.isFinite, manual || (1...limit).contains(x) else { return nil }
+            result[keyPath:key] = min(limit,max(1,x))
+        }
+        return result
+    }
     var status: (String) -> Void = { _ in }
 
     init(link: Transport) {
@@ -95,7 +108,7 @@ final class Capture: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, AVC
         link.send(Data([6]) + Data(text.utf8))
     }
     private func shutdown() {
-        generation += 1
+        generation += 1; inFlight = 0; epoch = 0; captures = 0
         if session.isRunning { session.stopRunning() }
         if let encoder { VTCompressionSessionInvalidate(encoder) }
         encoder = nil
@@ -180,12 +193,9 @@ final class Capture: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, AVC
         }
         if !a.contains("kelvin") && d.isLockingWhiteBalanceWithCustomDeviceGainsSupported {
             let temp = AVCaptureDevice.WhiteBalanceTemperatureAndTintValues(temperature: Float(min(9000,max(2000,s.kelvin))),tint: 0)
-            var gains = d.deviceWhiteBalanceGains(for: temp)
-            func clamp(_ x: Float) -> Float { min(d.maxWhiteBalanceGain,max(1,x)) }
-            gains.redGain = clamp(gains.redGain)
-            gains.blueGain = clamp(gains.blueGain)
-            gains.greenGain = clamp(gains.greenGain)
-            d.setWhiteBalanceModeLocked(with: gains,completionHandler:nil)
+            if let gains = safeGains(d.deviceWhiteBalanceGains(for: temp),d,manual:true) {
+                d.setWhiteBalanceModeLocked(with:gains,completionHandler:nil)
+            } else { notes.append("Недоступні коефіцієнти балансу білого") }
         } else if d.isWhiteBalanceModeSupported(.continuousAutoWhiteBalance) {
             d.whiteBalanceMode = .continuousAutoWhiteBalance
             if !a.contains("kelvin") { notes.append("баланс лише авто") }
@@ -214,12 +224,17 @@ final class Capture: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, AVC
         if output === audio { if config.mic { microphone(sampleBuffer) }; return }
         guard let pixel = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
         let now = ProcessInfo.processInfo.systemUptime
+        if epoch == 0 { epoch = now }
+        captures += 1
+        if now-epoch >= 1 { captureFPS = Double(captures)/(now-epoch); captures = 0; epoch = now }
         if now-lastTick > 0.36 { lastTick = now; adjust(pixel) }
+        guard inFlight < 4 else { return }; inFlight += 1
         let id = generation
         let result = VTCompressionSessionEncodeFrame(encoder,imageBuffer:pixel,presentationTimeStamp:CMSampleBufferGetPresentationTimeStamp(sampleBuffer),duration:CMTime(value:1,timescale:Int32(config.fps)),frameProperties:nil,infoFlagsOut:nil) { [weak self] status,_,sample in
             guard let self else { return }
             self.queue.async {
                 guard self.generation == id else { return }
+                self.inFlight = max(0,self.inFlight-1)
                 guard status == noErr, let sample, let bytes = Self.annexB(sample) else {
                     if status != noErr && !self.videoFailureReported {
                         self.videoFailureReported = true
@@ -230,6 +245,7 @@ final class Capture: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, AVC
                 self.link.send(bytes)
             }
         }
+        if result != noErr { inFlight = max(0,inFlight-1) }
         if result != noErr && !warned { warned = true; report("Помилка VideoToolbox: \(result)") }
     }
     private static func annexB(_ sb: CMSampleBuffer) -> Data? {
@@ -342,8 +358,13 @@ extension Capture {
             }
             d.unlockForConfiguration()
         }
-        let temp = d.temperatureAndTintValues(for:d.deviceWhiteBalanceGains).temperature
-        let values:[String:Double] = ["zoom":a.contains("zoom") ? faceScale : Double(d.videoZoomFactor),"focus":Double(d.lensPosition),"bias":Double(d.exposureMode == .custom ? d.exposureTargetOffset : d.exposureTargetBias),"iso":Double(d.iso),"shutter":1/max(0.000001,d.exposureDuration.seconds),"kelvin":Double(temp),"thermal":Double(ProcessInfo.processInfo.thermalState.rawValue),"bitrate":a.contains("bitrate") ? autoRate : config.bitrate,"x":faceX,"y":faceY,"scale":a.contains("zoom") ? faceScale : 1]
+        let gains = safeGains(d.deviceWhiteBalanceGains,d,manual:false)
+        var values:[String:Double] = ["capture":captureFPS,"zoom":a.contains("zoom") ? faceScale : Double(d.videoZoomFactor),"focus":Double(d.lensPosition),"bias":Double(d.exposureMode == .custom ? d.exposureTargetOffset : d.exposureTargetBias),"iso":Double(d.iso),"shutter":1/max(0.000001,d.exposureDuration.seconds),"thermal":Double(ProcessInfo.processInfo.thermalState.rawValue),"bitrate":a.contains("bitrate") ? autoRate : config.bitrate,"x":faceX,"y":faceY,"scale":a.contains("zoom") ? faceScale : 1]
+        if let gains {
+            let t = d.temperatureAndTintValues(for:gains).temperature
+            if t.isFinite { values["kelvin"] = Double(t) }
+        }
+        values = values.filter { $0.value.isFinite }
         telemetry(values)
         if let data = try? JSONEncoder().encode(values) { link.send(Data([8])+data) }
     }

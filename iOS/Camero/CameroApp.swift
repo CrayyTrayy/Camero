@@ -86,14 +86,14 @@ struct Home: View {
         VStack(spacing:12) {
             HStack {Image(systemName:"circle.dotted").foregroundStyle(orange);Text("CAMERO").tracking(3);Spacer();Text(model.state).font(.caption)}
             if model.paired {
-                Preview(session:model.capture.session).aspectRatio(16/9,contentMode:.fit).clipShape(RoundedRectangle(cornerRadius:20))
+                Preview(session:model.capture.session).aspectRatio(16.0/9.0,contentMode:.fit).clipShape(RoundedRectangle(cornerRadius:20))
                 Text(model.detail).font(.caption).foregroundStyle(.secondary)
                 if model.mode != .usb { TimelineView(.periodic(from:.now,by:3)){ _ in Text(wifiAddress()).monospacedDigit() } }
-                HStack{pill("Затемнити"){model.dark=true};pill("Зупинити",true){model.stop()}}
+                LazyVGrid(columns:[GridItem(.adaptive(minimum:120))]){pill("Затемнити"){model.dark=true};pill("Зупинити",true){model.stop()}}
             } else {
                 VStack(spacing:18){
                     Image(systemName:"camera.aperture").font(.system(size:58)).foregroundStyle(orange)
-                    HStack {ForEach(LinkMode.allCases,id:\.self){ m in pill(m.rawValue,model.mode==m){model.mode=m} }}
+                    LazyVGrid(columns:[GridItem(.adaptive(minimum:85))]) {ForEach(LinkMode.allCases,id:\.self){ m in pill(m.rawValue,model.mode==m){model.mode=m} }}
                     Text("Відкрийте Camero на ПК та звірте код").font(.caption)
                     pill("Підключити",true){ Task {await model.connect()} }
                 }.padding().frame(maxWidth:.infinity).background(Color(white:16/255)).cornerRadius(22)
@@ -112,10 +112,10 @@ struct Home: View {
         let value=model.settings[keyPath:s.2]
         let blocked=s.0=="bias" && !model.settings.autoKeys.contains("iso") && !model.settings.autoKeys.contains("shutter")
         return VStack(spacing:14){
-            ScrollView(.horizontal,showsIndicators:false){HStack{ForEach(specs.indices,id:\.self){i in pill(specs[i].1,i==selected){selected=i;entry=""}}}}
+            LazyVGrid(columns:[GridItem(.adaptive(minimum:112))]){ForEach(specs.indices,id:\.self){i in pill(specs[i].1,i==selected){selected=i;entry=""}}}
             VStack(alignment:.leading,spacing:12){
                 HStack{
-                    Text(auto && model.actual[s.0] == nil ? "—" : (s.0=="shutter" ? "1/" : "") + String(format:selected>=4 ? "%.0f":"%.2f",model.actual[s.0] ?? value)).font(.system(size:36,weight:.medium,design:.rounded)).monospacedDigit()
+                    Text(auto && model.actual[s.0] == nil ? "—" : (s.0=="shutter" ? "1/" : "") + String(format:selected>=4 ? "%.0f":"%.2f",model.actual[s.0] ?? value)).font(.system(size:34,weight:.medium,design:.rounded)).lineLimit(1).minimumScaleFactor(0.5).monospacedDigit()
                     Spacer()
                     pill("AUTO",auto){
                         if auto {manual(value)}else{model.settings.autoKeys.append(s.0);model.sync()}
@@ -141,15 +141,15 @@ struct Home: View {
                 }
                 Text(blocked ? "EV недоступна при фіксованих ISO та витримці" : s.6).font(.caption)
             }.disabled(blocked).padding().background(panel).cornerRadius(20)
-            HStack{pill("Усе автоматично"){model.settings.autoKeys=specs.map{$0.0};model.sync()};pill("Заводські"){model.settings=Settings();model.sync()}}
-            HStack{
+            LazyVGrid(columns:[GridItem(.adaptive(minimum:155))]){pill("Усе автоматично"){model.settings.autoKeys=specs.map{$0.0};model.sync()};pill("Заводські"){model.settings=Settings();model.sync()}}
+            LazyVGrid(columns:[GridItem(.adaptive(minimum:110))]){
                 pill("Профіль \(slot)"){slot=slot%4+1;note=""}
                 pill("Зберегти"){UserDefaults.standard.set(try? JSONEncoder().encode(model.settings),forKey:"p\(slot)");note="Збережено"}
                 pill("Відкрити"){if let data=UserDefaults.standard.data(forKey:"p\(slot)"),let settings=try? JSONDecoder().decode(Settings.self,from:data){model.settings=settings;model.sync();note="Застосовано"}else{note="Порожній профіль"}}
             }
             Text(note).font(.caption)
-            ScrollView(.horizontal,showsIndicators:false){
-                HStack{
+            Group{
+                LazyVGrid(columns:[GridItem(.adaptive(minimum:108))]){
                     ForEach([720,1080,2160],id:\.self){h in
                         pill(h==2160 ? "4K" : "\(h)p",model.settings.height==h){model.settings.height=h;model.sync()}
                     }
@@ -158,8 +158,8 @@ struct Home: View {
                     }
                 }
             }
-            ScrollView(.horizontal,showsIndicators:false){
-                HStack{
+            Group{
+                LazyVGrid(columns:[GridItem(.adaptive(minimum:108))]){
                     ForEach(["back","wide","front"],id:\.self){lens in
                         pill(lens=="back" ? "Основна" : lens=="wide" ? "Надширока" : "Передня",model.settings.lens==lens){model.settings.lens=lens;model.sync()}
                     }
@@ -174,10 +174,11 @@ struct Home: View {
                 Color(white:23/255).ignoresSafeArea()
                 if model.dark {pill("Показати керування"){model.dark=false}}
                 else if g.size.width>g.size.height {
-                    HStack {ScrollView{camera}.frame(maxWidth:.infinity);ScrollView{controls}.frame(maxWidth:.infinity)}.padding()
+                    HStack {ScrollView{camera}.frame(maxWidth:.infinity);ScrollView{controls}.frame(maxWidth:.infinity)}.padding(10).transition(.opacity)
                 } else {ScrollView{VStack(spacing:22){camera;controls}.padding()}}
-            }
+            }.animation(.easeInOut(duration:0.22),value:g.size.width>g.size.height)
         }
+        .animation(.easeInOut(duration:0.22),value:phase)
         .alert("Код ПК: " + model.code, isPresented: Binding(get: { !model.code.isEmpty }, set: { if !$0 { model.code = "" } })) {
             Button("Коди однакові") { model.link.confirm(true) }
             Button("Відхилити",role: .cancel) { model.link.confirm(false) }
@@ -198,6 +199,12 @@ struct Home: View {
 }
 
 final class PreviewView: UIView {
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard let c = (layer as? AVCaptureVideoPreviewLayer)?.connection, let o = window?.windowScene?.interfaceOrientation else {return}
+        let angle:CGFloat = o == .landscapeRight ? 0 : o == .landscapeLeft ? 180 : 90
+        if c.isVideoRotationAngleSupported(angle) && c.videoRotationAngle != angle { c.videoRotationAngle = angle }
+    }
     override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
 }
 struct Preview: UIViewRepresentable {
@@ -205,11 +212,11 @@ struct Preview: UIViewRepresentable {
     func makeUIView(context: Context) -> PreviewView {
         let view = PreviewView()
         let layer = view.layer as! AVCaptureVideoPreviewLayer
-        layer.videoGravity = .resizeAspectFill
+        layer.videoGravity = .resizeAspect
         layer.session = session
         return view
     }
-    func updateUIView(_ uiView: PreviewView,context: Context) {}
+    func updateUIView(_ uiView: PreviewView,context: Context) {uiView.setNeedsLayout()}
 }
 
 

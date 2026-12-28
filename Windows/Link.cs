@@ -105,7 +105,7 @@ sealed class Link
     volatile int rtt=-1;
     volatile byte[]? settings;
     public Channel<byte[]>? DirectFrames;
-    public int Delivered;
+    public int Delivered,Decoded;
     public volatile string DecoderError="",Engine="";
     public string Status=>JsonSerializer.Serialize(new{link=active==null?"":usb?"USB":"Wi-Fi",mux,rtt,engine=Engine,frames=Delivered,error=DecoderError});
     public void Control(byte[] data){if(data.Length<=4096)settings=[4,..data];}
@@ -202,13 +202,14 @@ sealed class Link
                 Address=wired?"USB":((IPEndPoint)c.Client.RemoteEndPoint!).Address.ToString();
                 active?.Close();active=c;usb=wired;rtt=-1;
             }
-            var outgoing=Task.Run(async()=>{
+            long lastVideo=Environment.TickCount64;var outgoing=Task.Run(async()=>{
                 try{
                     byte[]? last=null;long next=0;
                     while(!ct.IsCancellationRequested){
                         var current=settings;
                         if(current!=null&&current!=last){await wire.Send(current,ct);last=current;}
                         long now=Environment.TickCount64;
+                        if(now-Interlocked.Read(ref lastVideo)>12000)break;
                         if(now>=next){await wire.Send([5,..BitConverter.GetBytes(now)],ct);next=now+1000;}
                         await Task.Delay(40,ct);
                     }
@@ -224,6 +225,7 @@ sealed class Link
                         try{Live=JsonSerializer.Deserialize<Dictionary<string,double>>(data.AsSpan(1))??new();}catch(JsonException){}
                     }
                     else if(data[0] is 1 or 2 or 3 or 6){
+                        if(data[0] is 1 or 2)Interlocked.Exchange(ref lastVideo,Environment.TickCount64);
                         if(data[0] is 1 or 2)Interlocked.Add(ref Bytes,data.Length);
                         if(data[0] is 1 or 2 or 3)Media?.Invoke(data);
                         if(data[0]==6)Report=Encoding.UTF8.GetString(data,1,Math.Min(data.Length-1,512));

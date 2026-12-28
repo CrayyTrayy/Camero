@@ -21,7 +21,7 @@ sealed class Direct(Link link,nint camera,int w,int h,int fps,bool nv12=false,Ac
         byte[]? crop=null;
         byte[] output=new byte[nv12?w*h*3/2:w*h*3];
         if(nv12){Array.Fill(output,(byte)16,0,w*h);Array.Fill(output,(byte)128,w*h,w*h/2);}
-        long nextPreview=0;
+        
         bool black=false;
         while(true){
             using var timeout=new CancellationTokenSource(1800);
@@ -40,8 +40,8 @@ sealed class Direct(Link link,nint camera,int w,int h,int fps,bool nv12=false,Ac
                 if(nv12){
                     fixed(byte* p=yuv)Camera.SendRaw(camera,(nint)(p+1));
                 }else if(PixelConverter.Convert(yuv,yuv.Length,output,w,h)) Camera.scSendFrame(camera,output);
-                if(preview!=null&&Environment.TickCount64>=nextPreview){
-                    nextPreview=Environment.TickCount64+100;
+                if(preview!=null){
+                    
                     preview(yuv);
                 }
                 pool.Enqueue(original);
@@ -78,7 +78,7 @@ sealed class Direct(Link link,nint camera,int w,int h,int fps,bool nv12=false,Ac
                 }
                 if(status<0){link.DecoderError=$"H.264 0x{status:X8}";needKey=true;continue;}
                 if(status==0){
-                    ready.Writer.TryWrite(yuv);
+                    Interlocked.Increment(ref link.Decoded);ready.Writer.TryWrite(yuv);
                     yuv=pool.TryDequeue(out var slot)?slot:Allocate();
                 }
             }

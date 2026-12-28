@@ -30,7 +30,16 @@ public sealed partial class MainWindow:Window {
  readonly List<Button> nav=new();
  readonly DispatcherTimer timer=new(){Interval=TimeSpan.FromMilliseconds(100)};
  readonly WriteableBitmap bitmap=new(640,360);
- int section,frames;
+ int section,frames,decoded,shown;
+ string rates="";
+ void Present(object? sender,object args){
+    if(vm.link.Connected==""||!vm.show||!vm.Enabled)return;
+    vm.Drawing=Interlocked.Exchange(ref vm.Frame,null);
+    if(vm.Drawing is not {} data)return;
+    using var stream=bitmap.PixelBuffer.AsStream();stream.Write(data);bitmap.Invalidate();
+    if(Preview.Source==null)Preview.Source=bitmap;
+    shown++;vm.Drawing=null;
+ }
  long last=Environment.TickCount64,bytes;
  string[] routes=["Авто","USB","Wi-Fi"],lenses=["Основна","Надширока","Передня"];
  Button ButtonFor(string title,Action action,string hint="",bool active=false){
@@ -45,7 +54,7 @@ public sealed partial class MainWindow:Window {
  static StackPanel Row()=>new(){Orientation=Orientation.Horizontal,Spacing=7,VerticalAlignment=VerticalAlignment.Center};
  static Border Card(UIElement ui)=>new(){Child=ui,Background=panel,CornerRadius=new CornerRadius(19),Padding=new Thickness(13)};
  public MainWindow(){
-    InitializeComponent();ExtendsContentIntoTitleBar=true;SetTitleBar(TitleBar);
+    InitializeComponent();AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory,"Camero.ico"));ExtendsContentIntoTitleBar=true;SetTitleBar(TitleBar);
     AppWindow.TitleBar.ButtonForegroundColor=Colors.White;
     AppWindow.TitleBar.ButtonBackgroundColor=Colors.Transparent;
     var area=Microsoft.UI.Windowing.DisplayArea.GetFromWindowId(AppWindow.Id,Microsoft.UI.Windowing.DisplayAreaFallback.Primary).WorkArea;
@@ -67,8 +76,8 @@ public sealed partial class MainWindow:Window {
         Left.Visibility=e.NewSize.Width<910?Visibility.Collapsed:Visibility.Visible;
         
     };
-    vm.Restart();if(!Environment.GetCommandLineArgs().Contains("--screens"))vm.Connect();Render();timer.Tick+=(_,_)=>Tick();timer.Start();
-    Closed+=(_,_)=>{timer.Stop();vm.Dispose();};
+    vm.Restart();if(!Environment.GetCommandLineArgs().Contains("--screens"))vm.Connect();Render();timer.Tick+=(_,_)=>Tick();timer.Start();CompositionTarget.Rendering+=Present;
+    Closed+=(_,_)=>{CompositionTarget.Rendering-=Present;timer.Stop();vm.Dispose();};
  }
  async void CaptureScreens(object sender,RoutedEventArgs args){
     Root.Loaded-=CaptureScreens;
@@ -117,16 +126,18 @@ public sealed partial class MainWindow:Window {
     Empty.Visibility=online&&Preview.Source!=null?Visibility.Collapsed:Visibility.Visible;
     if(!online||!vm.show||!vm.Enabled)Preview.Source=null;
     if(online&&(!vm.show||!vm.Enabled))Empty.Visibility=Visibility.Collapsed;
-    if(vm.Frame is {} data&&online&&vm.show&&vm.Enabled){
-        using var stream=bitmap.PixelBuffer.AsStream();stream.Write(data);bitmap.Invalidate();Preview.Source=bitmap;vm.Frame=null;
-    }
-    Info.Text=link.Match!=""?"Звірте код на iPhone    "+link.Match:string.Join("   ·   ",new[]{online?link.Report:link.Message,link.DecoderError,vm.issue}.Where(x=>x!=""));
+
+    Info.Text=link.Match!=""?"Звірте код на iPhone    "+link.Match:string.Join("   ·   ",new[]{online?rates+"\n"+link.Report:link.Message,link.DecoderError,vm.issue}.Where(x=>x!=""));
     long now=Environment.TickCount64;
     if(now-last>=1000){
         Stat0.Text=online?((link.Delivered-frames)*1000d/(now-last)).ToString("0"):"—";
         Stat1.Text=link.Latency>=0?link.Latency+" мс":"—";
         Stat2.Text=online?((link.Bytes-bytes)*.008/(now-last)).ToString("0.0"):"—";
         Stat3.Text=online&&link.Live.TryGetValue("thermal",out double th)?new[]{"Норма","Тепло","Гаряче","Критично"}[Math.Clamp((int)th,0,3)]:"—";
+        var cap=link.Live.GetValueOrDefault("capture");
+        rates=$"Захоплення {cap:0}  ·  Декодер {(link.Decoded-decoded)*1000d/(now-last):0}  ·  Перегляд {shown*1000d/(now-last):0}  ·  Вихід {Stat0.Text} к/с";
+        if(online)try{File.AppendAllText(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Camero","metrics.log"),$"{DateTimeOffset.Now:O} {link.Connected} {vm.S.height}p{vm.S.fps} {rates} {Stat1.Text} {Stat3.Text} {Environment.WorkingSet/1048576} MiB {link.Engine}\n");}catch(IOException){}
+        decoded=link.Decoded;shown=0;
         last=now;frames=link.Delivered;bytes=link.Bytes;
     }
     foreach(var update in updates)update();

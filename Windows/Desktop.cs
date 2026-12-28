@@ -25,7 +25,7 @@ sealed class StudioViewModel:IDisposable {
  public int Route;
  public bool Fast=true,Enabled=true;
  public string Address="",issue="";
- public volatile byte[]? Frame;
+ public volatile byte[]? Frame,Drawing;
  public volatile bool listen,show=true;
  public bool Recording=>record!=null;
  public Action? Refresh;
@@ -111,12 +111,13 @@ sealed class StudioViewModel:IDisposable {
     [DllImport("libyuv")]static extern unsafe int NV12Scale(byte* y,int sy,byte* uv,int suv,int w,int h,byte* dest,int dy,byte* duv,int stride,int dw,int dh,int filter);
     [DllImport("libyuv")]static extern unsafe int NV12ToARGB(byte* y,int sy,byte* uv,int suv,nint d,int stride,int w,int h);
     readonly byte[] small=new byte[640*360*3/2];
+    readonly byte[][] ring=[new byte[640*360*4],new byte[640*360*4],new byte[640*360*4]];int slot;
     unsafe void Preview(byte[] yuv){
-        if(!show||Frame!=null)return;
+        if(!show)return;
         fixed(byte* src=yuv,dst=small){
             if(NV12Scale(src+1,width,src+1+width*height,width,width,height,dst,640,dst+640*360,640,640,360,0)!=0)return;
 
-            var pixels=new byte[640*360*4];
+            var pixels=ring[slot++%3];if(ReferenceEquals(pixels,Drawing))return;
             fixed(byte* b=pixels)NV12ToARGB(dst,640,dst+640*360,640,(nint)b,2560,640,360);
             Frame=pixels;
         }
