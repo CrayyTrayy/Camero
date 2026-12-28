@@ -18,9 +18,14 @@ final class Stream implements AutoCloseable {
  CameraDevice camera; CameraCaptureSession session;MediaCodec encoder; Surface input,view;
  CameraCharacteristics chars;CameraCaptureSession.StateCallback callback;
  int width,height,fps,sensor;boolean front;String lens="";
- int bitrate;byte[] config=new byte[0];long tick;int frames;boolean micRequested;volatile AudioRecord recorder;
+ long busyUntil;int bitrate;byte[] config=new byte[0];long tick;int frames;boolean micRequested;volatile AudioRecord recorder;
  Stream(Main a,Wire w){
     app=a;wire=w;manager=a.getSystemService(CameraManager.class);thread.start();handler=new Handler(thread.getLooper());
+ }
+ void recover(){
+    handler.post(()->{if(!closed&&desired!=null){
+        release();height=0;report("Відновлення відео…");handler.postDelayed(change,250);
+    }});
  }
  void update(JSONObject settings){desired=settings;handler.removeCallbacks(change);handler.post(change);}
  final Runnable change=()->{
@@ -131,13 +136,20 @@ final class Stream implements AutoCloseable {
                 byte[] data=bytes(encoder.getOutputBuffer(idx));encoder.releaseOutputBuffer(idx,false);
                 if((info.flags&MediaCodec.BUFFER_FLAG_CODEC_CONFIG)!=0||data.length==0)continue;
                 boolean key=(info.flags&MediaCodec.BUFFER_FLAG_KEY_FRAME)!=0;
-                wire.send(key?Wire.join(new byte[]{1},config,data):Wire.join(new byte[]{2},data));frames++;
+                long before=SystemClock.elapsedRealtime();wire.send(key?Wire.join(new byte[]{1},config,data):Wire.join(new byte[]{2},data));frames++;if(SystemClock.elapsedRealtime()-before>85)busyUntil=SystemClock.elapsedRealtime()+1200;
             }
             long now=SystemClock.elapsedRealtime();
             if(now-tick>=500){
+                if(auto("bitrate")){
+                    int next=now<busyUntil?Math.max(2000000,bitrate*8/10):Math.min(rate(),bitrate+250000);
+                    if(next!=bitrate){
+                        Bundle update=new Bundle();update.putInt(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE,next);
+                        try{encoder.setParameters(update);bitrate=next;}catch(IllegalArgumentException ignored){}
+                    }
+                }
                 int screen=app.getWindowManager().getDefaultDisplay().getRotation()*90;
                 int rotation=(sensor+(front?screen:-screen)+360)%360;
-                JSONObject j=new JSONObject().put("capture",frames*1000.0/(now-tick)).put("rotation",rotation).put("bitrate",bitrate/1e6);
+                JSONObject j=new JSONObject().put("android",1).put("capture",frames*1000.0/(now-tick)).put("rotation",rotation).put("bitrate",bitrate/1e6);
                 frames=0;tick=now;
                 wire.send(Wire.join(new byte[]{8},j.toString().getBytes(StandardCharsets.UTF_8)));
                 app.runOnUiThread(()->{

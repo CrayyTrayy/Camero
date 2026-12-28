@@ -15,7 +15,7 @@ final class Wire {
  final DataInputStream in;
  final DataOutputStream out;
  final Socket socket;
- byte[] tx,rx,master;
+ byte[] tx,rx,master,peer;
  long sent,received;
  Wire(Socket s)throws Exception{
     socket=s;s.setTcpNoDelay(true);s.setSoTimeout(6000);
@@ -46,7 +46,7 @@ final class Wire {
     KeyAgreement ka=KeyAgreement.getInstance("ECDH");ka.init(kp.getPrivate());ka.doPhase(remote,true);
     byte[] local=join(new byte[]{4},coord(pub.getW().getAffineX()),coord(pub.getW().getAffineY()));
     master=derive(ka.generateSecret(),MessageDigest.getInstance("SHA-256").digest(join(pc,local)),"Camero2-USB");
-    out.write(local);
+    peer=pc.clone();out.write(local);
     byte[] check=mac(master,"Camero2-match".getBytes(UTF_8));
     return String.format(Locale.ROOT,"%06d",(ByteBuffer.wrap(check).getInt()&0xffffffffL)%1000000);
  }
@@ -55,7 +55,7 @@ final class Wire {
     byte[] salt=join(take(32),random);out.write(random);
     tx=derive(master,salt,"Camero1-iOS");rx=derive(master,salt,"Camero1-PC");
     if(!Arrays.equals(read(),new byte[]{10}))throw new IOException();
-    send(new byte[]{11});
+    socket.setSoTimeout(16000);socket.setKeepAlive(true);send(new byte[]{11});
  }
  static byte[] crypt(int mode,byte[] key,long seq,byte[] input)throws Exception{
     Cipher c=Cipher.getInstance("AES/GCM/NoPadding");

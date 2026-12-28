@@ -174,30 +174,36 @@ public class Main extends Activity {
             for(InetAddress a:Collections.list(net.getInetAddresses()))if(a instanceof Inet4Address&&a.isSiteLocalAddress())ips.add(a.getHostAddress());
         runOnUiThread(()->{if(server==s)addresses.setText("Wi-Fi   ·   "+String.join("   /   ",ips));});
     }catch(Exception ignored){}
-    String last="Очікування ПК";
+    byte[] trusted=null;
+    String last="Очікування ПК · звірте код на обох пристроях";
     while(server==s){
         String status=last;runOnUiThread(()->{if(server==s){state.setText(status);preview.setAlpha(0);}});
         try(Socket c=s.accept()){
             if(server!=s)return;
             client=c;if(!c.getInetAddress().isSiteLocalAddress()&&!c.getInetAddress().isLoopbackAddress())continue;
             Wire wire=new Wire(c);String code=wire.pair();
+            if(!Arrays.equals(trusted,wire.peer)){
             CountDownLatch latch=new CountDownLatch(1);AtomicBoolean ok=new AtomicBoolean();
             runOnUiThread(()->{
-                if(server!=s||client!=c||!visible){latch.countDown();return;}
+                if(server!=s||client!=c||!visible||isFinishing()){latch.countDown();return;}
                 dialog=new AlertDialog.Builder(this).setTitle("Код ПК: "+code).setMessage("Підтвердьте лише якщо код у Camero Studio збігається.")
                  .setPositiveButton("Коди однакові",(d,n)->{ok.set(true);latch.countDown();}).setNegativeButton("Відхилити",(d,n)->latch.countDown()).setOnCancelListener(d->latch.countDown()).show();
             });
             if(!latch.await(38,TimeUnit.SECONDS)||!ok.get()||server!=s)continue;
+            }
             wire.confirm();
-            runOnUiThread(()->{if(client==c){preview.setAlpha(1);state.setText("Підключено · запуск камери");}});
+            if(server!=s)return;
+            trusted=wire.peer.clone();
+            runOnUiThread(()->{if(client==c&&server==s){preview.setAlpha(1);state.setText("Підключено · запуск камери");}});
             try(Stream stream=new Stream(this,wire)){
                 while(server==s){
                     byte[] msg=wire.read();
                     if(msg[0]==5)wire.send(msg);
+                    if(msg[0]==9)stream.recover();
                     if(msg[0]==4){JSONObject j=new JSONObject(new String(msg,1,msg.length-1,UTF_8));runOnUiThread(()->receive(stream,j));}
                 }
             }
-        }catch(Exception ex){last="Очікування ПК · "+ex.getClass().getSimpleName();}
+        }catch(Exception ex){last=(trusted==null?"Очікування ПК":"Відновлення зв’язку")+" · "+ex.getClass().getSimpleName();}
         finally{if(server==s){client=null;active=null;runOnUiThread(()->{mark.setVisibility(View.VISIBLE);if(dialog!=null)dialog.dismiss();});}}
     }
  }
