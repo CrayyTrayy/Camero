@@ -1,0 +1,56 @@
+Source f864a4bdd3718852a89e8cc9c52b85c8b6716308
+Run 52326554230
+b414b12edd7c10fa793bf7b1fe0938fd908d60fad2d9dbbe9d929bbdf48cc380  iOS/Camero-unsigned.ipa
+2026-12-28 15:31:06.254 appintentsmetadataprocessor[1531:7810] warning: Metadata extraction skipped. No AppIntents.framework dependency found.
+** BUILD SUCCEEDED **
+{
+  "BuildMachineOSBuild" => "24H241"
+  "CFBundleDevelopmentRegion" => "en"
+  "CFBundleDisplayName" => "Camero"
+  "CFBundleExecutable" => "Camero"
+  "CFBundleIdentifier" => "ua.camero.studio.phone"
+  "CFBundleInfoDictionaryVersion" => "6.0"
+  "CFBundleName" => "Camero"
+  "CFBundlePackageType" => "APPL"
+  "CFBundleShortVersionString" => "1.0.0"
+  "CFBundleSupportedPlatforms" => [
+    0 => "iPhoneOS"
+  ]
+  "CFBundleVersion" => "5"
+  "DTCompiler" => "com.apple.compilers.llvm.clang.1_0"
+  "DTPlatformBuild" => "22F76"
+  "DTPlatformName" => "iphoneos"
+  "DTPlatformVersion" => "18.5"
+  "DTSDKBuild" => "22F76"
+  "DTSDKName" => "iphoneos18.5"
+  "DTXcode" => "1640"
+  "DTXcodeBuild" => "16F6"
+  "LSRequiresIPhoneOS" => 1
+  "MinimumOSVersion" => "17.4"
+  "NSBonjourServices" => [
+    0 => "_camero4._tcp"
+  ]
+  "NSCameraUsageDescription" => "Камера потрібна для передачі відео на ПК."
+  "NSLocalNetworkUsageDescription" => "З'єднання з вашим ПК у локальній мережі."
+  "NSMicrophoneUsageDescription" => "Передача звуку до Camero Studio."
+  "UIApplicationSceneManifest" => {
+    "UIApplicationSupportsMultipleScenes" => 1
+    "UISceneConfigurations" => {
+    }
+  }
+  "UIDeviceFamily" => [
+    0 => 1
+  ]
+  "UILaunchScreen" => {
+    "UILaunchScreen" => {
+    }
+  }
+  "UIRequiredDeviceCapabilities" => [
+    0 => "arm64"
+  ]
+  "UISupportedInterfaceOrientations" => [
+    0 => "UIInterfaceOrientationPortrait"
+    1 => "UIInterfaceOrientationLandscapeLeft"
+    2 => "UIInterfaceOrientationLandscapeRight"
+  ]
+}
