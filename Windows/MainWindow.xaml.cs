@@ -123,12 +123,12 @@ public sealed partial class MainWindow:Window {
  }
  void Tick(){
     var link=vm.link;bool online=link.Connected!="";
-    Connection.Text=online?"iPhone  /  "+link.Connected:"Немає підключення";
+    Connection.Text=online?"Телефон  /  "+link.Connected:"Немає підключення";
     Empty.Visibility=online&&Preview.Source!=null?Visibility.Collapsed:Visibility.Visible;
     if(!online||!vm.show||!vm.Enabled)Preview.Source=null;
     if(online&&(!vm.show||!vm.Enabled))Empty.Visibility=Visibility.Collapsed;
 
-    Info.Text=link.Match!=""?"Звірте код на iPhone    "+link.Match:string.Join("   ·   ",new[]{online?rates+"\n"+link.Report:link.Message,link.DecoderError,vm.FormatNotice,vm.issue}.Where(x=>x!=""));
+    Info.Text=link.Match!=""?"Звірте код на телефоні    "+link.Match:string.Join("   ·   ",new[]{online?rates+"\n"+link.Report:link.Message,link.DecoderError,vm.FormatNotice,vm.issue}.Where(x=>x!=""));
     long now=Environment.TickCount64;
     if(now-last>=1000){
         Stat0.Text=online?((link.Delivered-frames)*1000d/(now-last)).ToString("0"):"—";
@@ -151,7 +151,7 @@ public sealed partial class MainWindow:Window {
     void Go(int i){section=i;Render();}
     Left.Children.Add(ButtonFor(routes[vm.Route]+"  ⌄",()=>Go(1),"Спосіб підключення"));
     Left.Children.Add(ButtonFor((vm.S.height==2160?"4K":vm.S.height+"p")+" · "+vm.S.fps,()=>Go(3),"Формат відео"));
-    var mic=Icon(vm.S.mic?"\uE720":"\uE74F","Мікрофон iPhone",()=>{vm.S.mic=!vm.S.mic;vm.Apply();Render();});
+    var mic=Icon(vm.S.mic?"\uE720":"\uE74F","Мікрофон телефона",()=>{vm.S.mic=!vm.S.mic;vm.Apply();Render();});
     Center.Children.Add(mic);
     var record=Icon(vm.Recording?"\uE71A":"\uEA3B",vm.Recording?"Зупинити запис":"Записати оригінал H.264 та WAV у Відео",()=>{vm.ToggleRecord();Render();},true);
     record.Width=record.Height=56;Center.Children.Add(record);
@@ -170,7 +170,7 @@ public sealed partial class MainWindow:Window {
         var ip=Input(vm.Address);ip.Width=230;ip.PlaceholderText="IPv4 або автопошук";
         Cards.Children.Add(Card(ip));
         Cards.Children.Add(ButtonFor("Повторити пошук",()=>{vm.Address=ip.Text.Trim();vm.Connect();}));
-        Cards.Children.Add(Text("Авто надає перевагу USB. Для Wi-Fi залиште поле порожнім або введіть адресу iPhone. Звірте код на обох пристроях."));
+        Cards.Children.Add(Text("Android та iOS: виберіть Wi-Fi. Для автопошуку залиште поле порожнім. Якщо телефон не знайдено, введіть його IPv4 і натисніть «Повторити пошук». USB-модем Android також працює через Wi-Fi у цьому меню."));
     }else if(section==2){
         for(int i=1;i<=4;i++){int slot=i;var col=new StackPanel{Spacing=12};col.Children.Add(Text("Профіль 0"+slot,20));var row=Row();
         row.Children.Add(ButtonFor("Зберегти",()=>vm.Preset(slot,true)));row.Children.Add(ButtonFor("Застосувати",()=>vm.Preset(slot,false),"Відновити параметри профілю",true));col.Children.Add(row);Cards.Children.Add(Card(col));}
@@ -187,7 +187,7 @@ public sealed partial class MainWindow:Window {
     var m=vm.Mic;var o=m.Options;
     var panelBody=new StackPanel{Spacing=10};
     var controls=Row();
-    controls.Children.Add(ButtonFor(vm.S.mic?"iPhone · увімк.":"iPhone · вимк.",()=>{vm.S.mic=!vm.S.mic;vm.Apply();Render();},"Передача звуку з iPhone",vm.S.mic));
+    controls.Children.Add(ButtonFor(vm.S.mic?"Мік. · увімк.":"Мік. · вимк.",()=>{vm.S.mic=!vm.S.mic;vm.Apply();Render();},"Передача звуку з телефона",vm.S.mic));
     controls.Children.Add(ButtonFor(o.Enabled?"Кабель · увімк.":"Кабель · вимк.",()=>{m.Set(m.Options with{Enabled=!m.Options.Enabled});Render();},"Надсилати звук у віртуальний мікрофон",o.Enabled));
     panelBody.Children.Add(controls);
     var meter=Row();meter.Spacing=4;
@@ -197,7 +197,7 @@ public sealed partial class MainWindow:Window {
     updates.Add(()=>{
         double db=vm.S.mic&&m.Recent?20*Math.Log10(Math.Max(0.00001,m.Peak)):-100;
         for(int i=0;i<28;i++)((Border)meter.Children[i]).Background=db>-60+i*60/28.0?(i>=24?orange:light):dark;
-        status.Text=(db<=-96?"—":db.ToString("0")+" дБFS")+"   ·   "+(!vm.S.mic?"Мікрофон вимкнено":!m.Recent?"Немає сигналу iPhone":!m.Options.Enabled?"Кабель вимкнено":m.Status)+" "+m.MonitorStatus+" "+m.SaveError;
+        status.Text=(db<=-96?"—":db.ToString("0")+" дБFS")+"   ·   "+(!vm.S.mic?"Мікрофон вимкнено":!m.Recent?"Немає сигналу телефона":!m.Options.Enabled?"Кабель вимкнено":m.Status)+" "+m.MonitorStatus+" "+m.SaveError;
     });
     void Setting(string title,int min,int max,int value,string units,string hint,Action<int> set){
         var col=new StackPanel{Spacing=8};
@@ -218,13 +218,15 @@ public sealed partial class MainWindow:Window {
         rail.PointerCaptureLost+=(_,_)=>drag=false;
         ToolTipService.SetToolTip(col,hint);Cards.Children.Add(Card(col));
     }
+    Cards.Children.Add(ButtonFor("Голос · без обрізання",()=>{m.Set(m.Options with{Gain=0,Level=90,Gate=-65});Render();},"0 дБ, гучність 90%, поріг вимкнено"));
+    if(o.Gate>-35)Cards.Children.Add(Text("Високий поріг може приглушити тихі склади. Спробуйте режим «Голос» або зменште поріг."));
     Setting("Чутливість",-12,30,o.Gain," дБ","Цифрове підсилення перед шумовим порогом",v=>m.Set(m.Options with{Gain=v}));
     Setting("Гучність виходу",0,100,o.Level," %","Рівень мікрофона в програмах і записі",v=>m.Set(m.Options with{Level=v}));
     Setting("Шумовий поріг",-65,-15,o.Gate," дБFS","Приглушення тихих звуків. Ліворуч — вимкнено",v=>m.Set(m.Options with{Gate=v}));
     Setting("Гучність навушників",0,100,o.Monitor," %","Лише для прослуховування",v=>m.Set(m.Options with{Monitor=v}));
     Cards.Children.Add(ButtonFor(m.Listen?"Зупинити прослуховування":"Слухати у навушниках",()=>{vm.Listen();Render();},"Незалежно від кабелю",m.Listen));
     Cards.Children.Add(Text("Віртуальний пристрій",17));
-    Cards.Children.Add(ButtonFor("Автовибір",()=>{m.Set(m.Options with{Target=""});Render();},"Спочатку Steam Streaming Microphone",o.Target==""));
+    Cards.Children.Add(ButtonFor("Автовибір",()=>{m.Set(m.Options with{Target=""});Render();},"Спочатку віртуальний кабель, потім Steam",o.Target==""));
     try{
         var devices=Microphone.Devices();
         foreach(var d in devices)Cards.Children.Add(ButtonFor(d.name,()=>{m.Set(m.Options with{Target=d.id});Render();},d.name,o.Target==d.id));

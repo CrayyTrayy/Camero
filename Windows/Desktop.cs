@@ -111,7 +111,7 @@ sealed class StudioViewModel:IDisposable {
  string file="";
  public void ToggleRecord(){
     if(Recording){EndRecord();return;}
-    if(link.Connected==""){issue="Спочатку підключіть iPhone";return;}
+    if(link.Connected==""){issue="Спочатку підключіть телефон";return;}
     lock(sync){
       try{var movies=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos),"Camero");
        Directory.CreateDirectory(movies);file=Path.Combine(movies,DateTime.Now.ToString("yyyyMMdd-HHmmss-fff"));

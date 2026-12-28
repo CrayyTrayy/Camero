@@ -10,7 +10,7 @@
 <Grid><Image x:Name="Preview" Stretch="Uniform"/>
 <StackPanel x:Name="Empty" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="16">
 <Canvas x:Name="Orbit" Width="152" Height="152" HorizontalAlignment="Center"/>
-<TextBlock Text="Очікування iPhone" FontSize="26" HorizontalAlignment="Center"/>
+<TextBlock Text="Очікування телефона" FontSize="26" HorizontalAlignment="Center"/>
 <TextBlock Text="Відкрийте Camero на телефоні й натисніть «Підключити»" TextWrapping="Wrap" HorizontalAlignment="Center" Foreground="#AAAAAA" TextAlignment="Center" MaxWidth="330"/>
 </StackPanel>
 <StackPanel Orientation="Horizontal" Margin="18" VerticalAlignment="Top" Spacing="8"><Ellipse Width="8" Height="8" Fill="#FF5714"/><TextBlock x:Name="Connection" FontSize="13"/></StackPanel>

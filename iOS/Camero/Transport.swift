@@ -299,7 +299,7 @@ private final class Peer {
     }
     func send(_ plain: Data) {
         guard !closed, authenticated, let tx else { return }
-        if pending >= 6 && (plain.first == 2 || plain.first == 3) { return }
+        if pending >= 6 && plain.first == 2 { return }
         if pending >= 12 { close(); return }
         do {
             let box = try AES.GCM.seal(plain, using: tx, nonce: nonce(sent))

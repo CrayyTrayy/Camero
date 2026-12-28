@@ -124,7 +124,7 @@ sealed class Link
             try{
                 if(active==null&&matching==null){
                     var ips=await Discovery.Find(address,ct);
-                    Network=ips.Length==0?(address.Length>0?"Перевірте локальну IP-адресу":"Пошук Wi-Fi · Bonjour"):"Wi-Fi · "+string.Join(", ",ips.Select(a=>a.ToString()));
+                    Network=ips.Length==0?(address.Length>0?"Перевірте локальну IP-адресу":"Пошук телефона · Wi-Fi"):"Wi-Fi · "+string.Join(", ",ips.Select(a=>a.ToString()));
                     for(int i=0;i<ips.Length&&active==null&&matching==null;i++){
                         var ip=ips[(cursor++ & int.MaxValue)%ips.Length];
                         using var client=new TcpClient();
@@ -133,7 +133,7 @@ sealed class Link
                             await client.ConnectAsync(ip,18766,open.Token);
                             if(active==null&&matching==null)await Session(client,false,ct);
                         }catch(Exception e) when(e is SocketException or IOException or OperationCanceledException){
-                            if(address.Length>0)Network="Немає відповіді · "+address;
+                            Network="Телефон не відповідає · "+ip;
                         }
                     }
                 }
@@ -205,12 +205,16 @@ sealed class Link
             }
             long lastVideo=Environment.TickCount64;var outgoing=Task.Run(async()=>{
                 try{
-                    byte[]? last=null;long next=0;
+                    byte[]? last=null;long next=0,recovery=-9000;
                     while(!ct.IsCancellationRequested){
                         var current=settings;
                         if(current!=null&&current!=last){await wire.Send(current,ct);last=current;}
                         long now=Environment.TickCount64;
-                        if(now-Interlocked.Read(ref lastVideo)>12000)break;
+                        long idle=now-Interlocked.Read(ref lastVideo);
+                        if(idle>5000 && Live.ContainsKey("android") && now-recovery>8000){
+                            recovery=now;await wire.Send([9],ct);
+                        }
+                        if(idle>18000)break;
                         if(now>=next){await wire.Send([5,..BitConverter.GetBytes(now)],ct);next=now+1000;}
                         await Task.Delay(40,ct);
                     }
@@ -218,7 +222,7 @@ sealed class Link
             });
             try{
                 while(!ct.IsCancellationRequested&&active==c){
-                    using var deadline=CancellationTokenSource.CreateLinkedTokenSource(ct);deadline.CancelAfter(6000);
+                    using var deadline=CancellationTokenSource.CreateLinkedTokenSource(ct);deadline.CancelAfter(15000);
                     byte[] data=await wire.Read(deadline.Token);
                     if(data[0]==5&&data.Length==9)rtt=(int)(Environment.TickCount64-BitConverter.ToInt64(data,1));
                     else if(data[0]==7&&data.Length<=4096)Remote?.Invoke(data[1..]);

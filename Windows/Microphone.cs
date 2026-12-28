@@ -41,7 +41,8 @@ sealed class Microphone:IDisposable {
     }
     return result;
  }
- double envelope,gate=1;
+ double envelope,gate=1,limiter=1,prior,hp;
+ int hold;
  public void Receive(byte[] packet){
     if(packet.Length<7||packet.Length>65541||packet.Length%2==0)return;
     int sr=BinaryPrimitives.ReadInt32BigEndian(packet.AsSpan(1));
@@ -49,13 +50,22 @@ sealed class Microphone:IDisposable {
     var opts=Options;
     double gain=Math.Pow(10,Math.Clamp(opts.Gain,-12,30)/20d);
     double threshold=opts.Gate<=-65?0:Math.Pow(10,opts.Gate/20d);
-    double release=Math.Exp(-1/(sr*.08)),attack=Math.Exp(-1/(sr*.003)),peak=0;
+    double release=Math.Exp(-1/(sr*.14)),attack=Math.Exp(-1/(sr*.002)),peak=0;
+    double highPass=Math.Exp(-2*Math.PI*65/sr);
+    double level=Math.Clamp(opts.Level,0,100)*.01;
     var samples=MemoryMarshal.Cast<byte,short>(packet.AsSpan(5));
     foreach(ref short s in samples){
-        double x=s/32768d*gain;
+        double sample=s/32768d;
+        hp=highPass*(hp+sample-prior);prior=sample;
+        double x=hp*gain;
         envelope=Math.Max(Math.Abs(x),envelope*release);
-        gate=envelope>=threshold?1-(1-gate)*attack:gate*release;
-        double y=Math.Clamp(x*gate*opts.Level/100d,-1,1);
+        if(envelope>=threshold)hold=sr/6;
+        if(hold>0){hold--;gate=1-(1-gate)*attack;}
+        else gate=0.08+(gate-0.08)*release;
+        double raw=x*gate*level;
+        double safe=.88/Math.Max(.88,Math.Abs(raw));
+        limiter=Math.Min(safe,1-(1-limiter)*release);
+        double y=raw*limiter;
         peak=Math.Max(peak,Math.Abs(y));s=(short)(y*32767);
     }
     long now=Environment.TickCount64;Interlocked.Exchange(ref last,now);
@@ -75,20 +85,24 @@ sealed class Microphone:IDisposable {
             Name=device.FriendlyName;
             if(id==null?Cable(Name):!Cable(Name))throw new InvalidOperationException("Перевірте пристрій виводу");
             bool mono=Steam(Name);
-            Buffer=new BufferedWaveProvider(new WaveFormat(rate,16,1)){BufferDuration=TimeSpan.FromMilliseconds(250),DiscardOnBufferOverflow=true};
+            Buffer=new BufferedWaveProvider(new WaveFormat(rate,16,1)){BufferDuration=TimeSpan.FromMilliseconds(360),DiscardOnBufferOverflow=true};
             ISampleProvider source=Buffer.ToSampleProvider();
             if(mono&&rate!=44100)source=new WdlResamplingSampleProvider(source,44100);
             volume=new VolumeSampleProvider(source);
-            player=new WasapiOut(device,mono?AudioClientShareMode.Exclusive:AudioClientShareMode.Shared,true,mono?20:50);
+            player=new WasapiOut(device,mono?AudioClientShareMode.Exclusive:AudioClientShareMode.Shared,true,mono?40:60);
             player.Init(new SampleToWaveProvider16(volume));
         }catch{player?.Dispose();device.Dispose();throw;}
     }
     bool started;
     public void Feed(byte[] b,int level){
         volume.Volume=level/100f;
-        if(Buffer.BufferedDuration.TotalMilliseconds>140)Buffer.ClearBuffer();
+        if(Buffer.BufferedDuration.TotalMilliseconds>260){
+            // Keep recent speech instead of clearing the entire audio queue.
+            int n=(int)(Buffer.WaveFormat.AverageBytesPerSecond*.100)&~1;
+            Buffer.Read(new byte[n],0,n);
+        }
         Buffer.AddSamples(b,5,b.Length-5);
-        if(!started){player.Play();started=true;}
+        if(!started){if(Buffer.BufferedDuration.TotalMilliseconds>=65){player.Play();started=true;}}
         else if(player.PlaybackState==PlaybackState.Stopped)throw new IOException("Аудіопристрій від’єднано");
     }
     public void Dispose(){try{player.Dispose();}finally{device.Dispose();}}
@@ -107,11 +121,11 @@ sealed class Microphone:IDisposable {
             if(reset||!Listen){monitor?.Dispose();monitor=null;if(item.data==null)MonitorStatus="";}
             if(item.data==null)continue;
             rate=item.rate;target=o.Target;
-            if(Environment.TickCount64-item.time>200)continue;
+            if(Environment.TickCount64-item.time>300)continue;
             if(o.Enabled&&Environment.TickCount64>=retry){
                 try{
                     if(cable==null){
-                        var id=target.Length==0?Devices().OrderByDescending(x=>Steam(x.name)).FirstOrDefault().id:target;
+                        var id=target.Length==0?Devices().OrderBy(x=>Steam(x.name)).FirstOrDefault().id:target;
                         if(string.IsNullOrEmpty(id))throw new InvalidOperationException("Немає віртуального кабелю");
                         cable=new Output(rate,id);
                     }
