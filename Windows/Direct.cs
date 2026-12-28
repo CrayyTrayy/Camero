@@ -1,7 +1,7 @@
 using Camero;
 using System.Runtime.InteropServices;
 using System.Threading.Channels;
-sealed class Direct(Link link,nint camera,int w,int h,int fps,bool nv12=false,Action<byte[]>? preview=null): IDisposable
+sealed class Direct(Link link,nint camera,int w,int h,int fps,int ow,int oh,bool nv12=false,Action<byte[]>? preview=null): IDisposable
 {
     [DllImport("CameroDecode.dll")]static extern int OpenDecoder(int width,int height,int fps,int gpu,out nint decoder);
     [DllImport("CameroDecode.dll")]static extern int Decode(nint decoder,byte[] packet,int count,byte[] output);
@@ -46,8 +46,9 @@ sealed class Direct(Link link,nint camera,int w,int h,int fps,bool nv12=false,Ac
     int lastAngle;
     unsafe void Deliver(){
         byte[]? crop=null;
-        byte[] output=new byte[nv12?w*h*3/2:w*h*3];
-        if(nv12){Array.Fill(output,(byte)16,0,w*h);Array.Fill(output,(byte)128,w*h,w*h/2);}
+        byte[] output=new byte[nv12?ow*oh*3/2:ow*oh*3];
+        byte[]? scaled=w==ow&&h==oh?null:new byte[1+ow*oh*3/2];
+        if(nv12){Array.Fill(output,(byte)16,0,ow*oh);Array.Fill(output,(byte)128,ow*oh,ow*oh/2);}
         
         bool black=false;
         while(true){
@@ -65,9 +66,19 @@ sealed class Direct(Link link,nint camera,int w,int h,int fps,bool nv12=false,Ac
                     fixed(byte* p=yuv,d=crop)if(NV12Scale(p+1+y*w+x,w,p+1+w*h+y/2*w+x,w,cw,ch,d+1,w,d+1+w*h,w,w,h,2)==0)yuv=crop;
                 }
                 yuv=Rotate(yuv,(int)m.GetValueOrDefault("rotation"));
+                var send=yuv;
+                if(scaled!=null){
+                    scaled[0]=1;
+                    fixed(byte* src=yuv,dst=scaled){
+                        if(NV12Scale(src+1,w,src+1+w*h,w,w,h,dst+1,ow,dst+1+ow*oh,ow,ow,oh,2)!=0){
+                            link.DecoderError="Помилка масштабування виходу";pool.Enqueue(original);continue;
+                        }
+                    }
+                    send=scaled;
+                }
                 if(nv12){
-                    fixed(byte* p=yuv)Camera.SendRaw(camera,(nint)(p+1));
-                }else if(PixelConverter.Convert(yuv,yuv.Length,output,w,h)) Camera.scSendFrame(camera,output);
+                    fixed(byte* p=send)Camera.SendRaw(camera,(nint)(p+1));
+                }else if(PixelConverter.Convert(send,send.Length,output,ow,oh)) Camera.scSendFrame(camera,output);
                 if(preview!=null){
                     
                     preview(yuv);

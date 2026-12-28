@@ -6,6 +6,7 @@ public partial class App:Microsoft.UI.Xaml.Application{
  protected override void OnLaunched(Microsoft.UI.Xaml.LaunchActivatedEventArgs args){window=new MainWindow();window.Activate();}
 }
 static class Camera{
+ [DllImport("CameroCamera.dll")][return:MarshalAs(UnmanagedType.I1)]public static extern bool scIsConnected(nint h);
  [DllImport("kernel32.dll")]public static extern bool FreeConsole();
  [DllImport("CameroCamera.dll")]public static extern nint scCreateNV12(int w,int h,float fps);
  [DllImport("CameroCamera.dll",EntryPoint="scSendFrame")]public static extern void SendRaw(nint h,nint data);

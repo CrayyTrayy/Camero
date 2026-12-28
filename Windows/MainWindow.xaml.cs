@@ -128,7 +128,7 @@ public sealed partial class MainWindow:Window {
     if(!online||!vm.show||!vm.Enabled)Preview.Source=null;
     if(online&&(!vm.show||!vm.Enabled))Empty.Visibility=Visibility.Collapsed;
 
-    Info.Text=link.Match!=""?"Звірте код на iPhone    "+link.Match:string.Join("   ·   ",new[]{online?rates+"\n"+link.Report:link.Message,link.DecoderError,vm.issue}.Where(x=>x!=""));
+    Info.Text=link.Match!=""?"Звірте код на iPhone    "+link.Match:string.Join("   ·   ",new[]{online?rates+"\n"+link.Report:link.Message,link.DecoderError,vm.FormatNotice,vm.issue}.Where(x=>x!=""));
     long now=Environment.TickCount64;
     if(now-last>=1000){
         Stat0.Text=online?((link.Delivered-frames)*1000d/(now-last)).ToString("0"):"—";

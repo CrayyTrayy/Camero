@@ -30,7 +30,16 @@ sealed class StudioViewModel:IDisposable {
  public bool Recording=>record!=null;
  public Action? Refresh;
  Direct? output; nint camera;
- int width,height;
+ int width,height,sourceFps,outHeight,outFps;
+ bool outFast;
+ long lastReader=-10000;
+ public string FormatNotice {
+    get {
+        if(camera==0)return "";
+        if(Camera.scIsConnected(camera))lastReader=Environment.TickCount64;
+        return outHeight==S.height&&outFps==S.fps&&outFast==Fast?"":$"Формат відкритої камери: {outHeight}p · {outFps} · {(outFast?"NV12":"RGB24")}. Для нового формату закрийте джерело й перезапустіть вихід.";
+    }
+ }
  WaveOutEvent? wave;
  BufferedWaveProvider? audio;
  readonly object soundLock=new();
@@ -71,15 +80,25 @@ sealed class StudioViewModel:IDisposable {
     Apply();
  }
  public void Restart(){
-    Stop();Apply();if(!Enabled)return;
-    height=S.height;width=height*16/9;
+    if(!Enabled){Stop();Apply();return;}
     try{
-        camera=Fast?Camera.scCreateNV12(width,height,S.fps):Camera.scCreateCamera(width,height,S.fps);
-        if(camera==0){issue="Закрийте інші джерела Camero Camera";Enabled=false;return;}
-        output=new Direct(link,camera,width,height,S.fps,Fast,Preview);output.Start();
+        // An open DirectShow pin cannot change its allocator or media type in place.
+        bool requestedChange=outHeight!=S.height||outFps!=S.fps||outFast!=Fast;
+        bool keep=camera!=0 && (!requestedChange || Camera.scIsConnected(camera) || Environment.TickCount64-lastReader<5000);
+        if(keep && output!=null && height==S.height && sourceFps==S.fps){Apply();return;}
+        output?.Dispose();output=null;Frame=null;
+        if(!keep){
+            Stop();outHeight=S.height;outFps=S.fps;outFast=Fast;
+            int ow=outHeight*16/9;
+            camera=outFast?Camera.scCreateNV12(ow,outHeight,outFps):Camera.scCreateCamera(ow,outHeight,outFps);
+            if(camera==0){issue="Закрийте інші джерела Camero Camera";Enabled=false;Apply();return;}
+        }
+        height=S.height;width=height*16/9;sourceFps=S.fps;
+        output=new Direct(link,camera,width,height,sourceFps,outHeight*16/9,outHeight,outFast,Preview);
+        output.Start();Apply();
     }catch(Exception e){issue=e.Message;Enabled=false;Stop();}
  }
- void Stop(){output?.Dispose();output=null;if(camera!=0)Camera.scDeleteCamera(camera);camera=0;Frame=null;}
+ void Stop(){output?.Dispose();output=null;if(camera!=0)Camera.scDeleteCamera(camera);camera=0;lastReader=-10000;Frame=null;}
  public void Dispose(){stop.Cancel();Stop();listen=false;StopAudio();EndRecord();}
  public void Listen(){listen=!listen;if(!listen)StopAudio();}
  readonly object sync=new();
