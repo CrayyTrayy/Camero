@@ -1,17 +1,19 @@
 import AVFoundation
 import VideoToolbox
 import Foundation
+import Vision
 
 struct Settings: Codable {
     var height = 1080
-    var fps = 30
+    var fps = 60
     var lens = "back"
-    var bitrate = 10.0
-    var focus = -1.0
+    var bitrate = 16.0
+    var focus = 0.5
+    var autoKeys = ["bitrate","focus","bias","iso","shutter","kelvin"]
     var bias = 0.0
-    var iso = 0.0
+    var iso = 100.0
     var shutter = 120.0
-    var kelvin = 0.0
+    var kelvin = 5000.0
     var zoom = 1.0
     var mic = true
 }
@@ -36,6 +38,12 @@ final class Capture: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, AVC
     private var micReady = false
     private var warned = false
     private var videoFailureReported = false
+    var received: (Settings)->Void = {_ in}
+    var telemetry: ([String:Double])->Void = {_ in}
+    private var lastTick = 0.0, autoRate = 16.0, faceScale = 1.0, faceX = 0.5, faceY = 0.5
+    private var autoEV: Float = 0
+    private let vision = DispatchQueue(label:"camero.faces",qos:.utility)
+    private var detecting = false
     private var generation = 0
     var status: (String) -> Void = { _ in }
 
@@ -45,6 +53,7 @@ final class Capture: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, AVC
         link.onConnected = { [weak self] value in self?.connection(value) }
         link.onControl = { [weak self] data in
             guard let settings = try? JSONDecoder().decode(Settings.self, from: data) else { return }
+            self?.received(settings)
             self?.change(settings)
         }
     }
@@ -70,7 +79,8 @@ final class Capture: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, AVC
                     guard self.session.isRunning else { throw Failure.output }
                 }
                 if let enc = self.encoder {
-                    let rate = Int(next.bitrate * 1_000_000)
+                    if old.height != next.height || old.fps != next.fps { self.autoRate = next.height == 2160 ? 45 : 16 }
+                    let rate = Int((next.autoKeys.contains("bitrate") ? self.autoRate : next.bitrate) * 1_000_000)
                     guard VTSessionSetProperty(enc, key: kVTCompressionPropertyKey_AverageBitRate, value: NSNumber(value: rate)) == noErr else { throw Failure.codec }
                 }
                 try self.controls()
@@ -150,24 +160,25 @@ final class Capture: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, AVC
         defer { d.unlockForConfiguration() }
         let s = config
         var notes: [String] = []
-        d.videoZoomFactor = min(d.maxAvailableVideoZoomFactor,max(d.minAvailableVideoZoomFactor,CGFloat(s.zoom)))
-        if s.focus >= 0 {
+        let a = s.autoKeys
+        if a.contains("zoom") { d.videoZoomFactor = d.minAvailableVideoZoomFactor } else { d.videoZoomFactor = min(d.maxAvailableVideoZoomFactor,max(d.minAvailableVideoZoomFactor,CGFloat(s.zoom))) }
+        if !a.contains("focus") {
             if d.isLockingFocusWithCustomLensPositionSupported {
                 d.setFocusModeLocked(lensPosition: Float(min(1,s.focus)),completionHandler:nil)
             } else { notes.append("ручний фокус недоступний") }
         } else if d.isFocusModeSupported(.continuousAutoFocus) { d.focusMode = .continuousAutoFocus }
-        if s.iso > 0 && d.isExposureModeSupported(.custom) {
+        if (!a.contains("iso") || !a.contains("shutter")) && d.isExposureModeSupported(.custom) {
             let f = d.activeFormat
-            let sec = min(f.maxExposureDuration.seconds, max(f.minExposureDuration.seconds,1/max(s.shutter,Double(s.fps))))
-            let iso = min(f.maxISO,max(f.minISO,Float(s.iso)))
+            let sec = min(f.maxExposureDuration.seconds, max(f.minExposureDuration.seconds,a.contains("shutter") ? min(1/Double(s.fps),d.exposureDuration.seconds) : 1/max(s.shutter,Double(s.fps))))
+            let iso = min(f.maxISO,max(f.minISO,a.contains("iso") ? d.iso : Float(s.iso)))
             d.setExposureModeCustom(duration: CMTime(seconds: sec,preferredTimescale: 1_000_000_000),iso: iso,completionHandler:nil)
-            notes.append("ISO "+String(Int(iso)))
+            if !a.contains("iso") && !a.contains("shutter") { notes.append("EV недоступна при фіксованих ISO і витримці") }
         } else if d.isExposureModeSupported(.continuousAutoExposure) {
             d.exposureMode = .continuousAutoExposure
-            d.setExposureTargetBias(min(d.maxExposureTargetBias,max(d.minExposureTargetBias,Float(s.bias))),completionHandler:nil)
-            if s.iso > 0 { notes.append("ISO лише авто") }
+            d.setExposureTargetBias(min(d.maxExposureTargetBias,max(d.minExposureTargetBias,a.contains("bias") ? autoEV : Float(s.bias))),completionHandler:nil)
+            if !a.contains("iso") || !a.contains("shutter") { notes.append("ISO лише авто") }
         }
-        if s.kelvin > 0 && d.isLockingWhiteBalanceWithCustomDeviceGainsSupported {
+        if !a.contains("kelvin") && d.isLockingWhiteBalanceWithCustomDeviceGainsSupported {
             let temp = AVCaptureDevice.WhiteBalanceTemperatureAndTintValues(temperature: Float(min(9000,max(2000,s.kelvin))),tint: 0)
             var gains = d.deviceWhiteBalanceGains(for: temp)
             func clamp(_ x: Float) -> Float { min(d.maxWhiteBalanceGain,max(1,x)) }
@@ -177,7 +188,7 @@ final class Capture: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, AVC
             d.setWhiteBalanceModeLocked(with: gains,completionHandler:nil)
         } else if d.isWhiteBalanceModeSupported(.continuousAutoWhiteBalance) {
             d.whiteBalanceMode = .continuousAutoWhiteBalance
-            if s.kelvin > 0 { notes.append("баланс лише авто") }
+            if !a.contains("kelvin") { notes.append("баланс лише авто") }
         }
         if s.mic && !micReady { notes.append("немає доступу до мікрофона") }
         report((["\(s.height)p · \(s.fps) FPS · H.264",micReady ? "мікрофон увімкнено" : "без звуку"] + notes).joined(separator:" · "))
@@ -202,6 +213,8 @@ final class Capture: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, AVC
         guard connected, let encoder else { return }
         if output === audio { if config.mic { microphone(sampleBuffer) }; return }
         guard let pixel = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        if now-lastTick > 0.36 { lastTick = now; adjust(pixel) }
         let id = generation
         let result = VTCompressionSessionEncodeFrame(encoder,imageBuffer:pixel,presentationTimeStamp:CMSampleBufferGetPresentationTimeStamp(sampleBuffer),duration:CMTime(value:1,timescale:Int32(config.fps)),frameProperties:nil,infoFlagsOut:nil) { [weak self] status,_,sample in
             guard let self else { return }
@@ -278,5 +291,60 @@ final class Capture: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, AVC
             }
         }
         link.send(packet)
+    }
+}
+
+extension Capture {
+    private func adjust(_ pixel: CVPixelBuffer) {
+        guard let d = camera else { return }
+        let a = config.autoKeys
+        if a.contains("bitrate"), let encoder {
+            let top = Double(config.height == 2160 ? 56 : config.height == 1080 ? 20 : 10) * (config.fps == 60 ? 1 : 0.65)
+            autoRate = min(top,max(2,link.congested ? autoRate * 0.78 : autoRate + 0.5))
+            VTSessionSetProperty(encoder,key:kVTCompressionPropertyKey_AverageBitRate,value:NSNumber(value:Int(autoRate*1e6)))
+        }
+        if a.contains("zoom") && !detecting {
+            detecting = true
+            vision.async {
+                let request = VNDetectFaceRectanglesRequest()
+                try? VNImageRequestHandler(cvPixelBuffer:pixel,orientation:.up,options:[:]).perform([request])
+                let rect = request.results?.max(by: { $0.boundingBox.width < $1.boundingBox.width })?.boundingBox
+                self.queue.async {
+                    self.detecting = false
+                    guard self.camera === d, self.config.autoKeys.contains("zoom") else { return }
+                    self.faceX = self.faceX*0.65 + Double(rect?.midX ?? 0.5)*0.35
+                    self.faceY = self.faceY*0.65 + (1-Double(rect?.midY ?? 0.5))*0.35
+                    self.faceScale = self.faceScale*0.7 + min(2.5,max(1,0.46/Double(rect?.height ?? 0.46)))*0.3
+                }
+            }
+        }
+        if a.contains("bias") {
+            CVPixelBufferLockBaseAddress(pixel,.readOnly)
+            if let p = CVPixelBufferGetBaseAddressOfPlane(pixel,0)?.assumingMemoryBound(to:UInt8.self) {
+                let w = CVPixelBufferGetWidthOfPlane(pixel,0), h = CVPixelBufferGetHeightOfPlane(pixel,0), pitch = CVPixelBufferGetBytesPerRowOfPlane(pixel,0)
+                var total = 0
+                for y in 0..<10 { for x in 0..<10 { total += Int(p[(h*(2*y+1)/20)*pitch + w*(2*x+1)/20]) } }
+                autoEV = 0.8*autoEV + 0.2*max(-1,min(1,(112-Float(total)/100)/64))
+            }
+            CVPixelBufferUnlockBaseAddress(pixel,.readOnly)
+        }
+        if (try? d.lockForConfiguration()) != nil {
+            let ai = a.contains("iso"), at = a.contains("shutter")
+            let target = a.contains("bias") ? autoEV : Float(config.bias)
+            if ai && at && a.contains("bias") {
+                d.setExposureTargetBias(min(d.maxExposureTargetBias,max(d.minExposureTargetBias,target)),completionHandler:nil)
+            } else if ai != at && d.isExposureModeSupported(.custom) {
+                let factor = pow(2.0, min(0.5,max(-0.5,Double(target-d.exposureTargetOffset)*0.55)))
+                let f = d.activeFormat
+                let t = min(1/Double(config.fps),min(f.maxExposureDuration.seconds,max(f.minExposureDuration.seconds,d.exposureDuration.seconds*(at ? factor : 1))))
+                let iso = min(f.maxISO,max(f.minISO,d.iso * (ai ? Float(factor) : 1)))
+                d.setExposureModeCustom(duration:CMTime(seconds:t,preferredTimescale:1_000_000_000),iso:iso,completionHandler:nil)
+            }
+            d.unlockForConfiguration()
+        }
+        let temp = d.temperatureAndTintValues(for:d.deviceWhiteBalanceGains).temperature
+        let values:[String:Double] = ["zoom":a.contains("zoom") ? faceScale : Double(d.videoZoomFactor),"focus":Double(d.lensPosition),"bias":Double(d.exposureTargetBias),"iso":Double(d.iso),"shutter":1/max(0.000001,d.exposureDuration.seconds),"kelvin":Double(temp),"thermal":Double(ProcessInfo.processInfo.thermalState.rawValue),"bitrate":a.contains("bitrate") ? autoRate : config.bitrate,"x":faceX,"y":faceY,"scale":a.contains("zoom") ? faceScale : 1]
+        telemetry(values)
+        if let data = try? JSONEncoder().encode(values) { link.send(Data([8])+data) }
     }
 }

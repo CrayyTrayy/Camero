@@ -54,6 +54,10 @@ final class Transport {
             else { peer.close() }
         }
     }
+    private let pressure = NSLock()
+    private var until = 0.0
+    var congested: Bool { pressure.withLock { ProcessInfo.processInfo.systemUptime < until } }
+    private func busy() { pressure.withLock { until = ProcessInfo.processInfo.systemUptime + 0.8 } }
     private let capacity = DispatchSemaphore(value: 6)
     func start(_ mode: LinkMode) {
         queue.async {
@@ -152,9 +156,10 @@ final class Transport {
         peer.start()
     }
     func send(_ bytes: Data) {
-        guard capacity.wait(timeout: .now()) == .success else { return }
+        guard capacity.wait(timeout: .now()) == .success else { busy(); return }
         queue.async {
             defer { self.capacity.signal() }
+            if self.current?.backlog == true { self.busy() }
             self.current?.send(bytes)
         }
     }
@@ -177,6 +182,7 @@ private final class Peer {
     private var rx: SymmetricKey?
     private var sent: UInt64 = 0
     private var received: UInt64 = 0
+    var backlog: Bool { pending >= 3 }
     private var pending = 0
     private var last = DispatchTime.now()
     init(_ c: NWConnection, usb: Bool, queue: DispatchQueue) {
