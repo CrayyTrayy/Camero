@@ -1,0 +1,17 @@
+out/
+release/
+tools/
+bin/
+obj/
+build/
+node_modules/
+*.xcodeproj/
+*.obj
+*.exp
+*.lib
+*.exe
+*.dll
+*.ipa
+*.pdb
+preview.png
+.DS_Store

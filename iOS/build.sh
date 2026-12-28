@@ -1,0 +1,14 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")"
+xcodegen generate
+xcodebuild -project Camero.xcodeproj -scheme Camero -configuration Release -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" clean build
+app=build/Build/Products/Release-iphoneos/Camero.app
+test -f "$app/Camero"
+plutil -lint "$app/Info.plist"
+stage=$(mktemp -d)
+mkdir "$stage/Payload"
+ditto "$app" "$stage/Payload/Camero.app"
+dest="$PWD/Camero-unsigned.ipa"
+(cd "$stage" && ditto -c -k --keepParent Payload "$dest")
+unzip -t "$dest"
