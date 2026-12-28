@@ -1,0 +1,51 @@
+Source d6a4d1735c18d0f1b5302037eaed6568b2fa087e
+Run 52245026672
+4c2cd082401b89bb15b6c7695acf0385e99ec6eebdece731d80f217df5f94906  iOS/Camero-unsigned.ipa
+2026-12-28 07:07:20.473 appintentsmetadataprocessor[3926:15743] warning: Metadata extraction skipped. No AppIntents.framework dependency found.
+** BUILD SUCCEEDED **
+{
+  "BuildMachineOSBuild" => "24H241"
+  "CFBundleDevelopmentRegion" => "en"
+  "CFBundleDisplayName" => "Camero"
+  "CFBundleExecutable" => "Camero"
+  "CFBundleIdentifier" => "ua.camero.studio.phone"
+  "CFBundleInfoDictionaryVersion" => "6.0"
+  "CFBundleName" => "Camero"
+  "CFBundlePackageType" => "APPL"
+  "CFBundleShortVersionString" => "0.3.0"
+  "CFBundleSupportedPlatforms" => [
+    0 => "iPhoneOS"
+  ]
+  "CFBundleVersion" => "3"
+  "DTCompiler" => "com.apple.compilers.llvm.clang.1_0"
+  "DTPlatformBuild" => "22F76"
+  "DTPlatformName" => "iphoneos"
+  "DTPlatformVersion" => "18.5"
+  "DTSDKBuild" => "22F76"
+  "DTSDKName" => "iphoneos18.5"
+  "DTXcode" => "1640"
+  "DTXcodeBuild" => "16F6"
+  "LSRequiresIPhoneOS" => 1
+  "MinimumOSVersion" => "17.4"
+  "NSCameraUsageDescription" => "Камера потрібна для сканування QR і передачі відео на ПК."
+  "NSLocalNetworkUsageDescription" => "З'єднання з вашим ПК у локальній мережі."
+  "NSMicrophoneUsageDescription" => "Передача звуку до Camero Studio."
+  "UIApplicationSceneManifest" => {
+    "UIApplicationSupportsMultipleScenes" => 1
+    "UISceneConfigurations" => {
+    }
+  }
+  "UIDeviceFamily" => [
+    0 => 1
+  ]
+  "UILaunchScreen" => {
+    "UILaunchScreen" => {
+    }
+  }
+  "UIRequiredDeviceCapabilities" => [
+    0 => "arm64"
+  ]
+  "UISupportedInterfaceOrientations" => [
+    0 => "UIInterfaceOrientationPortrait"
+  ]
+}
