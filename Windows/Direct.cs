@@ -1,0 +1,84 @@
+using System.Runtime.InteropServices;
+using System.Threading.Channels;
+sealed class Direct(Link link,nint camera,int w,int h,int fps,bool nv12=false,Action<byte[]>? preview=null): IDisposable
+{
+    [DllImport("CameroDecode.dll")]static extern int OpenDecoder(int width,int height,int fps,int gpu,out nint decoder);
+    [DllImport("CameroDecode.dll")]static extern int Decode(nint decoder,byte[] packet,int count,byte[] output);
+    [DllImport("CameroDecode.dll")]static extern void CloseDecoder(nint decoder);
+    readonly Channel<byte[]> frames=Channel.CreateBounded<byte[]>(new BoundedChannelOptions(5){FullMode=BoundedChannelFullMode.DropOldest});
+    Task? worker;
+    public void Start(){
+        link.DecoderError="";
+        Initialize();link.DirectFrames=frames;
+        worker=Task.Factory.StartNew(Run,TaskCreationOptions.LongRunning);
+    }
+    readonly System.Collections.Concurrent.ConcurrentQueue<byte[]> pool=new();
+    Channel<byte[]> ready=null!;
+    void Initialize()=>ready=Channel.CreateBounded<byte[]>(new BoundedChannelOptions(nv12?2:1){FullMode=BoundedChannelFullMode.DropOldest},b=>pool.Enqueue(b));
+    unsafe void Deliver(){
+        byte[] output=new byte[nv12?w*h*3/2:w*h*3];
+        if(nv12){Array.Fill(output,(byte)16,0,w*h);Array.Fill(output,(byte)128,w*h,w*h/2);}
+        long nextPreview=0;
+        bool black=false;
+        while(true){
+            using var timeout=new CancellationTokenSource(1800);
+            try{
+                if(!ready.Reader.WaitToReadAsync(timeout.Token).AsTask().GetAwaiter().GetResult())break;
+                if(!ready.Reader.TryRead(out var yuv))continue;
+                if(nv12){
+                    fixed(byte* p=yuv)Camera.SendRaw(camera,(nint)(p+1));
+                }else if(PixelConverter.Convert(yuv,yuv.Length,output,w,h)) Camera.scSendFrame(camera,output);
+                if(preview!=null&&Environment.TickCount64>=nextPreview){
+                    nextPreview=Environment.TickCount64+100;
+                    preview(yuv);
+                }
+                pool.Enqueue(yuv);
+                black=false;
+                Interlocked.Increment(ref link.Delivered);
+                link.DecoderError="";
+            }catch(OperationCanceledException){
+                if(!black){if(!nv12)Array.Clear(output);Camera.scSendFrame(camera,output);black=true;}
+            }
+        }
+    }
+    void Run(){
+        nint decoder=0;
+        var deliver=Task.Factory.StartNew(Deliver,TaskCreationOptions.LongRunning);
+        try{
+            bool gpu=Environment.GetEnvironmentVariable("CAMERO_CPU")!="1";
+            int status=OpenDecoder(w,h,fps,gpu?1:0,out decoder);
+            if(status<0&&gpu){gpu=false;status=OpenDecoder(w,h,fps,0,out decoder);}
+            link.Engine=gpu?"D3D11":"CPU";
+            if(status<0)throw new COMException("OpenDecoder",status);
+            bool needKey=true;
+            byte[] Allocate(){var b=new byte[w*h*3/2+1];b[0]=1;return b;}
+            byte[] yuv=Allocate();
+            while(frames.Reader.WaitToReadAsync().AsTask().GetAwaiter().GetResult()){
+                if(!frames.Reader.TryRead(out var packet)||packet.Length<6)continue;
+                if(needKey&&packet[0]!=1)continue;
+                needKey=false;
+                status=Decode(decoder,packet,packet.Length,yuv);
+                if(status<0&&gpu){
+                    CloseDecoder(decoder);decoder=0;gpu=false;needKey=true;link.Engine="CPU";
+                    status=OpenDecoder(w,h,fps,0,out decoder);
+                    if(status<0)throw new COMException("CPU",status);
+                    continue;
+                }
+                if(status<0){link.DecoderError=$"H.264 0x{status:X8}";needKey=true;continue;}
+                if(status==0){
+                    ready.Writer.TryWrite(yuv);
+                    yuv=pool.TryDequeue(out var slot)?slot:Allocate();
+                }
+            }
+        }catch(Exception ex){link.DecoderError=$"{ex.Message} 0x{ex.HResult:X8}";}
+        finally{if(decoder!=0)CloseDecoder(decoder);ready.Writer.TryComplete();deliver.Wait();}
+    }
+    public void Dispose(){
+        Interlocked.CompareExchange(ref link.DirectFrames,null,frames);
+        frames.Writer.TryComplete();worker?.Wait();
+        link.DecoderError="";
+    }
+}
+
+
+

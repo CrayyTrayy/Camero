@@ -1,0 +1,196 @@
+<!doctype html><html lang="uk"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Camero Studio</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:1540px;padding:24px 3vw;background:#101318;color:#eff2f6;font:15px 'Segoe UI',sans-serif;color-scheme:dark}
+header,nav,label,.row{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+header{margin:4px 0 26px}b{font-size:25px;letter-spacing:-.8px}b:before{content:'◉';color:#66edc8;margin-right:10px}b span{color:#939fab;font-weight:400}
+main{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:22px}article,aside,details{border-radius:18px;background:#1b2029;border:1px solid #303843;padding:20px}article{padding:14px}details{margin-top:16px}summary{cursor:pointer}
+canvas{width:100%;aspect-ratio:16/9;display:block;background:#090b0f;border-radius:11px;object-fit:contain}p,small{color:#afbbca;line-height:1.55}nav{justify-content:start;margin-top:14px}button,select{border:0;color:inherit;font:inherit;background:#333d4d;border-radius:9px;padding:10px 13px;cursor:pointer}button:hover{filter:brightness(1.15)}button.active,.primary{color:#09241f;background:#64e9c1}button:disabled{opacity:.45}label{margin:13px 0}input{accent-color:#65eac4;width:135px}input[type=checkbox]{width:18px}output{font-variant-numeric:tabular-nums;color:#72e6c4}h3{margin:0 0 14px}hr{border:0;border-top:1px solid #39404c;margin:20px 0}.row{margin:14px 0 0;justify-content:start}img{width:195px;border-radius:12px}#warn{color:#ffcc89;white-space:pre-line}#meter{font-variant-numeric:tabular-nums}#pair .row p{max-width:410px}#view:fullscreen{height:100vh} @media(max-width:900px){main{display:block}aside{margin-top:18px}}
+</style>
+<header><b>Camero <span>Studio</span></b><output id="state">Пошук iPhone…</output></header>
+<main><section><article><canvas id="view" width="1920" height="1080"></canvas>
+<nav><button class="primary" id="virtual">Увімкнути камеру</button><button id="sound">Слухати</button><button id="photo">Фото</button><button id="record">● Запис</button><button id="eco" title="Показувати лише ключові кадри. Вихід камери залишається без обмеження FPS.">Екоперегляд</button><button id="full" title="Повний екран">⛶</button></nav>
+<p id="meter">Очікування потоку</p><small id="mux"></small><div id="warn"></div></article>
+<details id="pair" open><summary>Підключити iPhone</summary><div class="row"><img id="qr" alt="Код сполучення"><p>Відкрийте Camero на iPhone й відскануйте цей код у застосунку. Для USB підключіть кабель і підтвердьте довіру до ПК. Для Wi-Fi використовуйте одну локальну мережу.<br><br>Код містить секрет поточного сеансу. Не показуйте його іншим.</p></div></details>
+</section><aside><h3>Камера iPhone</h3>
+<label>Об’єктив<select id="lens"><option value="back">Основний</option><option value="wide">Надширокий</option><option value="front">Фронтальний</option></select></label>
+<label>Відео<select id="mode"><option value="1080-30">1080p · 30</option><option value="1080-60">1080p · 60</option><option value="2160-30">4K · 30</option><option value="2160-60">4K · 60</option><option value="720-30">720p · 30</option><option value="720-60">720p · 60</option></select></label>
+<div id="remote"></div>
+<label>Мікрофон<input id="mic" type="checkbox" checked></label>
+<button id="auto">Автоналаштування</button><p id="report">Режим застосовується після підключення.</p>
+<hr><h3>Кадрування</h3><div id="crop"></div>
+<nav><button id="mirror">Дзеркало</button><button id="rotate">↻ 90°</button><button id="reset">Скинути</button></nav>
+<p>Поворот та обрізання потребують додаткової обробки. Для зміни формату зупиніть віртуальну камеру.</p></aside></main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id),key=location.hash.slice(1),q='?k='+encodeURIComponent(key);
+const socket=(name,extra='')=>new WebSocket('ws://'+location.host+'/'+name+q+extra);
+const warn=t=>$('warn').textContent=t;
+$('qr').src='/qr'+q;
+const ranges=[
+ ['bitrate','Мбіт/с',2,90,1,10],['zoom','Зум',1,8,.1,1],['focus','Фокус',-1,1,.01,-1],
+ ['bias','EV',-3,3,.1,0],['iso','ISO',0,2000,10,0],['shutter','Витримка 1/',30,2000,1,120],['kelvin','Баланс K',0,9000,100,0],
+ ['cropScale','Масштаб',1,4,.05,1],['panX','По X',-1,1,.01,0],['panY','По Y',-1,1,.01,0],
+ ['light','Яскравість',.3,2,.05,1],['contrast','Контраст',.3,2,.05,1],['color','Колір',0,2,.05,1]];
+let stream,cam,decoder,audio,bus,rec,rotation=0,mirror=false,delay,connected='',pending=0,copying=false;
+let w=1920,h=1080,fps=30,decoded=0,delivered=0,last=performance.now(),lastFrame=0,source='',clock=0,serial=0,awaitKey=true;
+const canvas=$('view'),ctx=canvas.getContext('2d',{alpha:false});
+function update(){
+ for(const [id] of ranges){
+ const val=+$(id).value;
+ $(id+'Out').value=(id==='focus'&&val<0||['iso','kelvin'].includes(id)&&!val)?'Авто':val
+ }
+ $('bias').disabled=+$('iso').value>0;$('shutter').disabled=!+$('iso').value;
+}
+for(const [i,[id,name,min,max,step,value]] of ranges.entries()){
+ $(i<7?'remote':'crop').insertAdjacentHTML('beforeend','<label>'+name+' <input type="range" id="'+id+'" min="'+min+'" max="'+max+'" step="'+step+'" value="'+value+'"><output id="'+id+'Out"></output></label>');
+ $(id).oninput=()=>{update();if(i<7)control()}
+}
+function control(){
+ clearTimeout(delay);delay=setTimeout(()=>{
+ const values=Object.fromEntries(ranges.slice(0,7).map(([id])=>[id,+$(id).value]));
+ if(stream?.readyState===1)stream.send(JSON.stringify({...values,height:h,fps,lens:$('lens').value,mic:$('mic').checked}))
+ },120)
+}
+$('auto').onclick=()=>{for(const [id,,,,,value] of ranges.slice(1,7))$(id).value=value;update();control()};
+$('lens').onchange=$('mic').onchange=control;
+$('mode').onchange=()=>{
+ [h,fps]=$('mode').value.split('-').map(Number);w=h*16/9;canvas.width=w;canvas.height=h;
+ $('bitrate').value=(h===2160?35:h===1080?10:5)*(fps===60?1.6:1);
+ update();control();blank()
+};
+function blank(){ctx.fillStyle='#090c11';ctx.fillRect(0,0,w,h);ctx.textAlign='center';ctx.font=w/38+'px Segoe UI';ctx.fillStyle='#8494a9';ctx.fillText('Очікування відео',w/2,h/2)}
+update();blank();
+$('reset').onclick=()=>{for(const [id,,,,,value] of ranges.slice(7))$(id).value=value;rotation=0;mirror=false;$('mirror').classList.remove('active');update()};
+$('rotate').onclick=()=>rotation=(rotation+90)%360;
+$('mirror').onclick=()=>{mirror=!mirror;$('mirror').classList.toggle('active',mirror)};
+$('full').onclick=()=>canvas.requestFullscreen();
+function lock(){ $('mode').disabled=!!cam||rec?.state==='recording' }
+function stop(){
+ const s=cam;cam=null;s?.close();pending=0;lock();$('virtual').textContent='Увімкнути камеру'
+}
+$('virtual').onclick=()=>{
+ if(cam)return stop();
+ const s=cam=socket('camera','&mode='+$('mode').value);lock();
+ s.onopen=()=>{native=true;choosePath();$('virtual').textContent='Зупинити камеру';warn('Виберіть Camero Camera у програмі дзвінків.')};
+ s.onmessage=()=>{if(cam===s){pending--;delivered++}};
+ s.onclose=()=>{if(cam===s){stop();warn('Камера зайнята або модуль закрито. Перевірте встановлення.')}}
+};
+const directMode=()=>!rotation&&!mirror&&ranges.slice(7).every(([id,,,,,value])=>+$(id).value===value);
+let native=true,previous=0;
+function choosePath(){
+ const direct=directMode();
+ if(cam?.readyState===1&&native!==direct){native=direct;cam.send(direct?'1':'0')}
+}
+let yuv,rgba;
+async function draw(frame){
+ try{
+ decoded++;lastFrame=performance.now();source=frame.displayWidth+' × '+frame.displayHeight;
+ choosePath();const s=cam,canSend=!native&&s?.readyState===1&&pending<2&&!copying;
+ const clean=!rotation&&!mirror&&ranges.slice(7).every(([id,,,,,value])=>+$(id).value===value);
+ if(clean&&frame.displayWidth===w&&frame.displayHeight===h)ctx.drawImage(frame,0,0,w,h);
+ else{
+ const a=frame.displayWidth,b=frame.displayHeight,x=rotation%180?b:a,y=rotation%180?a:b;
+ let scale=Math.max(w/x,h/y)*+$('cropScale').value;
+ ctx.save();ctx.translate(w/2+(x*scale-w)*+$('panX').value/2,h/2+(y*scale-h)*+$('panY').value/2);
+ ctx.scale(mirror?-scale:scale,scale);ctx.rotate(rotation*Math.PI/180);
+ ctx.filter='brightness('+$('light').value+') contrast('+$('contrast').value+') saturate('+$('color').value+')';
+ ctx.drawImage(frame,-a/2,-b/2,a,b);ctx.restore()
+ }
+ if(!canSend)return;
+ copying=true;
+ try{
+ let packet;
+ if(clean&&frame.visibleRect.width===w&&frame.visibleRect.height===h&&['I420','NV12'].includes(frame.format)){
+ try{
+ const n=w*h*1.5;
+ if(frame.allocationSize()===n){
+ if(yuv?.length!==n+1)yuv=new Uint8Array(n+1);
+ yuv[0]=frame.format==='NV12'?1:frame.colorSpace.fullRange?4:frame.colorSpace.matrix==='bt709'?3:2;
+ await frame.copyTo(yuv.subarray(1));packet=yuv
+ }
+ }catch{}
+ }
+ if(!packet){
+ if(rgba?.length!==w*h*4+1)rgba=new Uint8Array(w*h*4+1);
+ rgba.set(ctx.getImageData(0,0,w,h).data,1);packet=rgba
+ }
+ if(s===cam&&s.readyState===1){s.send(packet);pending++}
+ }finally{copying=false}
+ }catch(e){warn(e.message)}finally{frame.close()}
+}
+$('eco').onclick=()=>{$('eco').classList.toggle('active');awaitKey=true};
+function decode(bytes){
+ if(bytes[0]===2&&native&&cam&&directMode()&&$('eco').classList.contains('active')&&rec?.state!=='recording')return;
+ const keyframe=bytes[0]===1;
+ if(!window.VideoDecoder){warn('Потрібен актуальний Edge або Chrome з WebCodecs.');return}
+ if(awaitKey&&!keyframe)return;
+ if(keyframe&&bytes.length>8){
+ const codec='avc1.'+Array.from(bytes.subarray(6,9),v=>v.toString(16).padStart(2,'0')).join('');
+ if(!decoder||decoder.state==='closed'||decoder.codecName!==codec||awaitKey){
+ if(decoder&&decoder.state!=='closed')decoder.close();
+ decoder=new VideoDecoder({output:draw,error:e=>{awaitKey=true;warn('H.264 · '+e.message)}});
+ decoder.configure({codec,optimizeForLatency:true});decoder.codecName=codec;awaitKey=false
+ }
+ }
+ if(!decoder||decoder.state!=='configured')return;
+ if(decoder.decodeQueueSize>5){awaitKey=true;return}
+ decoder.decode(new EncodedVideoChunk({type:keyframe?'key':'delta',timestamp:Math.round(performance.now()*1000),data:bytes.subarray(1)}))
+}
+async function audioOn(){
+ if(!audio){audio=new AudioContext({latencyHint:'interactive'});bus=audio.createMediaStreamDestination()}
+ await audio.resume()
+}
+$('sound').onclick=async()=>{await audioOn();$('sound').textContent=$('sound').classList.toggle('active')?'Вимкнути звук':'Слухати'};
+function pcm(bytes){
+ if(!audio||!($('sound').classList.contains('active')||rec?.state==='recording'))return;
+ const rate=new DataView(bytes.buffer).getUint32(1),samples=new Int16Array(bytes.buffer.slice(5));
+ const b=audio.createBuffer(1,samples.length,rate),a=b.getChannelData(0);
+ for(let i=0;i<a.length;i++)a[i]=samples[i]/32768;
+ const src=audio.createBufferSource();src.buffer=b;src.connect(bus);
+ if($('sound').classList.contains('active'))src.connect(audio.destination);
+ if(clock<audio.currentTime||clock>audio.currentTime+.2)clock=audio.currentTime+.025;
+ src.start(clock);clock+=b.duration
+}
+function save(blob,ext){
+ const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='Camero-'+Date.now()+'.'+ext;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000)
+}
+$('photo').onclick=()=>canvas.toBlob(b=>save(b,'png'));
+$('record').onclick=async()=>{
+ if(rec?.state==='recording'){rec.stop();return}
+ if(!connected)return warn('Підключіть iPhone.');
+ await audioOn();const cap=canvas.captureStream(fps);cap.addTrack(bus.stream.getAudioTracks()[0]);
+ const r=rec=new MediaRecorder(cap);let chunks=[];r.ondataavailable=e=>chunks.push(e.data);
+ r.onstop=()=>{save(new Blob(chunks,{type:r.mimeType}),r.mimeType.includes('mp4')?'mp4':'webm');cap.getVideoTracks()[0].stop();$('record').textContent='● Запис';lock()};
+ r.start(1000);lock();$('record').textContent='■ Зберегти'
+};
+function openStream(){
+ stream=socket('stream');stream.binaryType='arraybuffer';
+ stream.onopen=control;stream.onclose=()=>{awaitKey=true;warn('Студію від’єднано. Оновіть вкладку.')};
+ stream.onmessage=e=>{const b=new Uint8Array(e.data);
+ try{if(b[0]===6)$('report').textContent=new TextDecoder().decode(b.subarray(1));
+ else if(b[0]===3)pcm(b);else decode(b)}catch(e){warn(e.message)}}
+}
+openStream();
+setInterval(async()=>{
+ try{
+ const st=await (await fetch('/status'+q)).json();
+ if(connected!==st.link){
+ connected=st.link;awaitKey=true;
+ if(connected){$('pair').open=false;control();warn('')}
+ else{blank();source='';$('report').textContent='Очікування повторного підключення';if(rec?.state==='recording')rec.stop()}
+ }
+ $('state').value=connected?'● iPhone · '+connected:'Пошук iPhone…';
+ $('mux').textContent=st.mux+(cam?'   ·   '+(native?st.engine:'Canvas'):'')+'   ·   RTT '+(st.rtt<0?'—':st.rtt+' мс');
+ delivered=st.frames-previous;previous=st.frames;if(st.error)warn(st.error);const now=performance.now(),dt=(now-last)/1000;
+ $('meter').textContent='Декодовано '+(source||'—')+' · '+(decoded/dt).toFixed(1)+' FPS   /   Камера '+(cam?w+' × '+h+' · '+(delivered/dt).toFixed(1)+' FPS':'вимкнена');
+ last=now;decoded=delivered=0;
+ if(cam&&!native&&now-lastFrame>2000&&pending===0&&cam.readyState===1){
+ blank();cam.send(new Uint8Array(w*h*4+1));pending++
+ }
+ }catch{$('state').value='Сервер зупинено'}
+},1000);
+</script></html>
+
+
+
+

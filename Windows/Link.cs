@@ -1,0 +1,206 @@
+using System.Buffers.Binary;
+using System.Diagnostics;
+using System.Net;
+using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Xml;
+using System.Xml.Linq;
+using System.Threading.Channels;
+using static System.Buffers.Binary.BinaryPrimitives;
+
+sealed class Wire(NetworkStream net,byte[] master): IDisposable
+{
+    AesGcm? tx,rx;
+    ulong sent,received;
+    public async Task Handshake(CancellationToken ct)
+    {
+        byte[] salt=RandomNumberGenerator.GetBytes(64);
+        await net.WriteAsync(salt.AsMemory(0,32),ct);
+        await net.ReadExactlyAsync(salt.AsMemory(32),ct);
+        AesGcm Derive(string info)=>new(HKDF.DeriveKey(HashAlgorithmName.SHA256,master,32,salt,Encoding.UTF8.GetBytes(info)),16);
+        tx=Derive("Camero1-PC");rx=Derive("Camero1-iOS");
+        await Send([10],ct);
+        var hello=await Read(ct);
+        if(hello.Length!=1||hello[0]!=11)throw new InvalidDataException();
+    }
+    static byte[] Nonce(ulong seq){var n=new byte[12];WriteUInt64BigEndian(n.AsSpan(4),seq);return n;}
+    public async Task Send(byte[] plain,CancellationToken ct)
+    {
+        var frame=new byte[20+plain.Length];
+        WriteInt32BigEndian(frame,plain.Length+16);
+        tx!.Encrypt(Nonce(sent++),plain,frame.AsSpan(4,plain.Length),frame.AsSpan(4+plain.Length));
+        await net.WriteAsync(frame,ct);
+    }
+    public async Task<byte[]> Read(CancellationToken ct)
+    {
+        byte[] header=new byte[4];
+        await net.ReadExactlyAsync(header,ct);
+        int n=ReadInt32BigEndian(header);
+        if(n<17||n>12_000_000)throw new InvalidDataException();
+        var ciphertext=new byte[n];
+        await net.ReadExactlyAsync(ciphertext,ct);
+        var plain=new byte[n-16];
+        rx!.Decrypt(Nonce(received++),ciphertext.AsSpan(0,n-16),ciphertext.AsSpan(n-16),plain);
+        return plain;
+    }
+    public void Dispose(){tx?.Dispose();rx?.Dispose();}
+}
+
+static class AppleMux
+{
+#if CABLE_LAB
+    const int Port=28765;
+#else
+    const int Port=27015;
+#endif
+    static async Task<XDocument> Request(TcpClient client,string type,string fields,CancellationToken ct)
+    {
+        var s=client.GetStream();
+        var xml=Encoding.UTF8.GetBytes($"<?xml version=\"1.0\"?><plist version=\"1.0\"><dict><key>MessageType</key><string>{type}</string><key>ClientVersionString</key><string>Camero 1</string><key>ProgName</key><string>Camero</string><key>kLibUSBMuxVersion</key><integer>3</integer>{fields}</dict></plist>");
+        byte[] h=new byte[16];
+        WriteInt32LittleEndian(h,16+xml.Length);h[4]=1;h[8]=8;h[12]=1;
+        await s.WriteAsync(h,ct);await s.WriteAsync(xml,ct);await s.ReadExactlyAsync(h,ct);
+        int count=ReadInt32LittleEndian(h)-16;
+        if(count<1||count>1048576||h[8]!=8)throw new InvalidDataException();
+        var reply=new byte[count];await s.ReadExactlyAsync(reply,ct);
+        using var reader=XmlReader.Create(new MemoryStream(reply),new XmlReaderSettings{DtdProcessing=DtdProcessing.Ignore,XmlResolver=null});
+        return XDocument.Load(reader);
+    }
+    static XElement? Value(XElement? dict,string key)=>dict?.Elements("key").FirstOrDefault(k=>k.Value==key)?.ElementsAfterSelf().FirstOrDefault();
+    public static async Task<int[]> Devices(CancellationToken ct)
+    {
+        using var c=new TcpClient();await c.ConnectAsync(IPAddress.Loopback,Port,ct);
+        var list=await Request(c,"ListDevices","",ct);
+        return Value(list.Root?.Element("dict"),"DeviceList")?.Elements("dict")
+         .Where(d=>Value(Value(d,"Properties"),"ConnectionType")?.Value=="USB")
+         .Select(d=>int.Parse(Value(d,"DeviceID")!.Value)).ToArray()??[];
+    }
+    public static async Task Open(TcpClient c,int id,CancellationToken ct)
+    {
+        await c.ConnectAsync(IPAddress.Loopback,Port,ct);
+        var result=await Request(c,"Connect",$"<key>DeviceID</key><integer>{id}</integer><key>PortNumber</key><integer>{ReverseEndianness((ushort)18765)}</integer>",ct);
+        if(Value(result.Root?.Element("dict"),"Number")?.Value!="0")throw new IOException();
+    }
+}
+
+sealed class Link
+{
+    readonly ECDiffieHellman identity=ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
+    public volatile string Match="",Report="";
+    public Action<byte[]>? Audio;
+    public bool CableOnly;
+    public readonly byte[] Secret=RandomNumberGenerator.GetBytes(32);
+    readonly object gate=new();
+    readonly SemaphoreSlim slots=new(5);
+    volatile TcpClient? active;
+    volatile bool usb;
+    volatile string mux="Пошук USB…";
+    volatile int rtt=-1;
+    volatile byte[]? settings;
+    public Channel<byte[]>? Viewer,DirectFrames;
+    public int Delivered;
+    public volatile string DecoderError="",Engine="";
+    public string Status=>JsonSerializer.Serialize(new{link=active==null?"":usb?"USB":"Wi-Fi",mux,rtt,engine=Engine,frames=Delivered,error=DecoderError});
+    public void Control(byte[] data){if(data.Length<=4096)settings=[4,..data];}
+    public async Task Wifi(IPAddress ip,CancellationToken ct)
+    {
+        var listener=new TcpListener(ip,18764);
+        try{
+            listener.Start(5);
+            while(!ct.IsCancellationRequested){
+                var c=await listener.AcceptTcpClientAsync(ct);
+                if(!slots.Wait(0)){c.Dispose();continue;}
+                _=Session(c,false,ct).ContinueWith(_=>slots.Release(),TaskScheduler.Default);
+            }
+        }catch(SocketException e){Console.WriteLine($"Wi-Fi {ip}: {e.Message}");}
+        finally{listener.Stop();}
+    }
+    async Task<byte[]> Pair(Stream net,CancellationToken ct)
+    {
+        var q=identity.ExportParameters(false).Q;
+        byte[] local=[4,..q.X!,..q.Y!];
+        await net.WriteAsync("CMU2"u8.ToArray(),ct);
+        await net.WriteAsync(local,ct);
+        byte[] pub=new byte[65];
+        await net.ReadExactlyAsync(pub,ct);
+        if(pub[0]!=4)throw new InvalidDataException();
+        using var remote=ECDiffieHellman.Create(new ECParameters{Curve=ECCurve.NamedCurves.nistP256,Q=new ECPoint{X=pub[1..33],Y=pub[33..]}});
+        byte[] raw=identity.DeriveRawSecretAgreement(remote.PublicKey);
+        byte[] salt=SHA256.HashData((byte[])[..local,..pub]);
+        var key=HKDF.DeriveKey(HashAlgorithmName.SHA256,raw,32,salt,"Camero2-USB"u8.ToArray());
+        CryptographicOperations.ZeroMemory(raw);
+        var check=HMACSHA256.HashData(key,"Camero2-match"u8);
+        Match=(ReadUInt32BigEndian(check)%1000000).ToString("D6");
+        return key;
+    }
+    public async Task USB(CancellationToken ct)
+    {
+        while(!ct.IsCancellationRequested){
+            try{
+                using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);
+                timeout.CancelAfter(2000);
+                var ids=await AppleMux.Devices(timeout.Token);
+                mux=ids.Length==0?"USB · пристроїв немає":"USB · знайдено "+ids.Length;
+                foreach(var id in ids){
+                    using var client=new TcpClient();
+                    try{
+                        using var open=CancellationTokenSource.CreateLinkedTokenSource(ct);open.CancelAfter(2000);
+                        await AppleMux.Open(client,id,open.Token);
+                        await Session(client,true,ct);
+                    }catch(Exception) when(!ct.IsCancellationRequested){}
+                }
+            }catch(Exception) when(!ct.IsCancellationRequested){mux="Служба Apple USB недоступна";}
+            await Task.Delay(2000,ct);
+        }
+    }
+    async Task Session(TcpClient c,bool wired,CancellationToken shutdown)
+    {
+        using var lifetime=CancellationTokenSource.CreateLinkedTokenSource(shutdown);
+        var ct=lifetime.Token;
+        using(c)try{
+            c.NoDelay=true;
+            using var auth=CancellationTokenSource.CreateLinkedTokenSource(ct);auth.CancelAfter(4000);
+            bool pairing=wired&&CableOnly;
+            var master=pairing?await Pair(c.GetStream(),auth.Token):Secret;
+            if(pairing)auth.CancelAfter(45000);
+            using var wire=new Wire(c.GetStream(),master);
+            await wire.Handshake(auth.Token);
+            if(pairing)Match="";
+            lock(gate){
+                if(active!=null&&(!wired||usb))return;
+                active?.Close();active=c;usb=wired;rtt=-1;
+            }
+            var outgoing=Task.Run(async()=>{
+                try{
+                    byte[]? last=null;long next=0;
+                    while(!ct.IsCancellationRequested){
+                        var current=settings;
+                        if(current!=null&&current!=last){await wire.Send(current,ct);last=current;}
+                        long now=Environment.TickCount64;
+                        if(now>=next){await wire.Send([5,..BitConverter.GetBytes(now)],ct);next=now+1000;}
+                        await Task.Delay(40,ct);
+                    }
+                }finally{c.Close();}
+            });
+            try{
+                while(!ct.IsCancellationRequested&&active==c){
+                    using var deadline=CancellationTokenSource.CreateLinkedTokenSource(ct);deadline.CancelAfter(6000);
+                    byte[] data=await wire.Read(deadline.Token);
+                    if(data[0]==5&&data.Length==9)rtt=(int)(Environment.TickCount64-BitConverter.ToInt64(data,1));
+                    else if(data[0] is 1 or 2 or 3 or 6){
+                        if(data[0]==6)Report=Encoding.UTF8.GetString(data,1,Math.Min(data.Length-1,512));
+                        if(data[0]==3)Audio?.Invoke(data);
+                        if(data[0] is 1 or 2)DirectFrames?.Writer.TryWrite(data);
+                        Viewer?.Writer.TryWrite(data);
+                    }
+                }
+            }finally{lifetime.Cancel();try{await outgoing;}catch{}}
+        }catch(Exception e) when(e is IOException or CryptographicException or SocketException or OperationCanceledException or ObjectDisposedException or InvalidDataException){}
+        finally{if(wired)Match="";lock(gate){if(active==c){active=null;usb=false;rtt=-1;}}}
+    }
+}
+
+
+
