@@ -18,8 +18,13 @@ jobs:
       - name: Compile APK
         run: |
           set -o pipefail
-          sdkmanager 'platforms;android-35' 'build-tools;35.0.0' >/dev/null
-          bash Android/build.sh 2>&1 | tee "$RUNNER_TEMP/android.log"
+          exec > >(tee "$RUNNER_TEMP/android.log") 2>&1
+          echo "$ANDROID_HOME"
+          ls "$ANDROID_HOME/platforms" "$ANDROID_HOME/build-tools"
+          if ! test -f "$ANDROID_HOME/platforms/android-35/android.jar" || ! test -f "$ANDROID_HOME/build-tools/35.0.0/d8"; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-35' 'build-tools;35.0.0'
+          fi
+          bash Android/build.sh
       - uses: actions/upload-artifact@v4
         with:
           name: unsigned-apk
