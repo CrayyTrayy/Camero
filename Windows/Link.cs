@@ -235,7 +235,7 @@ sealed class Link
         }catch(Exception e) when(e is IOException or CryptographicException or SocketException or OperationCanceledException or ObjectDisposedException or InvalidDataException or ArgumentException){}
         finally{lock(gate){
             if(matching==c){Match="";matching=null;}
-            if(active==c){active=null;usb=false;rtt=-1;Report="";Address="";}
+            if(active==c){active=null;Live=new();usb=false;rtt=-1;Report="";Address="";}
         }}
     }
 }

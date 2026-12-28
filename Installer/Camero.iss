@@ -23,7 +23,7 @@ Name: "uk"; MessagesFile: "compiler:Languages\Ukrainian.isl"
 Name: "en"; MessagesFile: "compiler:Default.isl"
 
 [Files]
-Source: "..\out-winui\*"; DestDir: "{app}"; Excludes: "CameroCamera.dll,*.pdb,Studio-*.png"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\out-winui\*"; DestDir: "{app}"; Excludes: "CameroCamera.dll,*.pdb,Studio-*.png,ui-check.txt"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\out-winui\CameroCamera.dll"; DestDir: "{app}"; Flags: ignoreversion regserver
 Source: "..\Native\*LICENSE*"; DestDir: "{app}\Licenses"; Flags: ignoreversion
 Source: "..\README-UA.md"; DestDir: "{app}"; Flags: ignoreversion

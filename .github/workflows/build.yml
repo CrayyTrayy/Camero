@@ -28,6 +28,19 @@ jobs:
           name: Camero-iPhone-unsigned
           path: iOS/Camero-unsigned.ipa
           if-no-files-found: error
+      - name: Render SwiftUI on iPhone simulator
+        if: github.ref == 'refs/heads/main'
+        continue-on-error: true
+        timeout-minutes: 6
+        run: bash iOS/screenshot.sh 2>&1 | tee "$RUNNER_TEMP/simulator.log"
+      - uses: actions/upload-artifact@v4
+        if: always() && github.ref == 'refs/heads/main'
+        with:
+          name: phone-check
+          path: |
+            iOS/iPhone.png
+            ${{ runner.temp }}/simulator.log
+            ${{ runner.temp }}/xcode.log
   windows:
     runs-on: windows-2025
     timeout-minutes: 30
@@ -95,12 +108,14 @@ jobs:
             cp "$GITHUB_WORKSPACE/dist/Camero-unsigned.ipa" .
             split -b 40M "$GITHUB_WORKSPACE/dist/Camero-Setup-x64.exe" installer.part-
           fi
+          find "$GITHUB_WORKSPACE/dist" -name iPhone.png -exec cp {} . \; 
+          find "$GITHUB_WORKSPACE/dist" -name "*.log" -exec grep -i "error:" {} + | tail -16 >> result.txt || true
           cd "$GITHUB_WORKSPACE"
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git switch --orphan receipt
           cp "$RUNNER_TEMP/receipt/"* .
           git add -f result.txt
-          for f in SHA256.txt release.json Camero-unsigned.ipa installer.part-*; do if [ -f "$f" ]; then git add -f "$f"; fi; done
+          for f in iPhone.png SHA256.txt release.json Camero-unsigned.ipa installer.part-*; do if [ -f "$f" ]; then git add -f "$f"; fi; done
           git commit -m "Build receipt $GITHUB_RUN_ID"
           git push origin "HEAD:refs/heads/build-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"

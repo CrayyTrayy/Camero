@@ -36,7 +36,7 @@ sealed class StudioViewModel:IDisposable {
  readonly object soundLock=new();
  CancellationTokenSource stop=new();
  Task connections=Task.CompletedTask;
- readonly string folder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Camero");
+ readonly string folder=Environment.GetCommandLineArgs().Contains("--screens")?Path.Combine(Path.GetTempPath(),"Camero-"+Guid.NewGuid()):Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Camero");
  readonly Microsoft.UI.Dispatching.DispatcherQueue ui=Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
  public StudioViewModel(){
     Directory.CreateDirectory(folder);
@@ -49,7 +49,7 @@ sealed class StudioViewModel:IDisposable {
         }catch(JsonException){}
     });
     try{var lines=File.ReadAllLines(Path.Combine(folder,"prefs"));
-        Route=int.Parse(lines[0]);Address=lines[1];Fast=bool.Parse(lines[2]);S=JsonSerializer.Deserialize<Settings>(lines[3])??new();
+        Route=int.Parse(lines[0]);Address=lines[1];Fast=bool.Parse(lines[2]);show=lines.Length<5||bool.Parse(lines[4]);S=JsonSerializer.Deserialize<Settings>(lines[3])??new();
     }catch{}
  }
  public void Preset(int i,bool save){
@@ -62,7 +62,7 @@ sealed class StudioViewModel:IDisposable {
  }
  public void Apply(){
     link.Control(JsonSerializer.SerializeToUtf8Bytes(S));
-    try{File.WriteAllLines(Path.Combine(folder,"prefs"),[Route.ToString(),Address,Fast.ToString(),JsonSerializer.Serialize(S)]);}catch(Exception e){issue=e.Message;}
+    try{File.WriteAllLines(Path.Combine(folder,"prefs"),[Route.ToString(),Address,Fast.ToString(),JsonSerializer.Serialize(S),show.ToString()]);}catch(Exception e){issue=e.Message;}
  }
  public void Connect(){
     var old=stop;old.Cancel();stop=new();var ct=stop.Token;var last=connections;

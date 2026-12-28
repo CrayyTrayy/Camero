@@ -67,7 +67,7 @@ public sealed partial class MainWindow:Window {
         Left.Visibility=e.NewSize.Width<910?Visibility.Collapsed:Visibility.Visible;
         
     };
-    vm.Restart();vm.Connect();Render();timer.Tick+=(_,_)=>Tick();timer.Start();
+    vm.Restart();if(!Environment.GetCommandLineArgs().Contains("--screens"))vm.Connect();Render();timer.Tick+=(_,_)=>Tick();timer.Start();
     Closed+=(_,_)=>{timer.Stop();vm.Dispose();};
  }
  async void CaptureScreens(object sender,RoutedEventArgs args){
@@ -84,6 +84,31 @@ public sealed partial class MainWindow:Window {
        using var output=File.Create(Path.Combine(AppContext.BaseDirectory,$"Studio-{i}.png"));
        await stream.AsStreamForRead().CopyToAsync(output);
     }
+    async Task Press(Button b){
+        ((Microsoft.UI.Xaml.Automation.Provider.IInvokeProvider)new Microsoft.UI.Xaml.Automation.Peers.ButtonAutomationPeer(b)).Invoke();
+        await Task.Delay(100);
+    }
+    await Press(nav[0]);
+    var log=new List<string>();
+    for(int i=0;i<7;i++){
+        var pair=(Grid)Cards.Children[i/2];
+        var card=(Grid)((Border)pair.Children[i%2]).Child;
+        var column=(StackPanel)card.Children[1];
+        var row=(StackPanel)column.Children[3];
+        var key=specs[i].id;
+        bool before=vm.S.autoKeys.Contains(key);
+        await Press((Button)row.Children[0]);
+        if(vm.S.autoKeys.Contains(key)==before)throw new InvalidOperationException(key);
+        await Press((Button)row.Children[1]);
+        if(vm.S.autoKeys.Contains(key)!=before)throw new InvalidOperationException("reset "+key);
+        log.Add(key+" AUTO + reset OK");
+    }
+    await Press(All);
+    if(vm.S.autoKeys.Count!=7)throw new InvalidOperationException("All");
+    vm.Preset(1,true);vm.S.zoom=3;vm.Preset(1,false);
+    if(vm.S.zoom!=1)throw new InvalidOperationException("Preset");
+    log.Add("All auto + profile roundtrip OK");
+    File.WriteAllLines(Path.Combine(AppContext.BaseDirectory,"ui-check.txt"),log);
     Close();
  }
  void Tick(){
@@ -142,7 +167,7 @@ public sealed partial class MainWindow:Window {
         Choose("Роздільність",["720p","1080p","4K"],Array.IndexOf(new[]{720,1080,2160},vm.S.height),i=>{vm.S.height=new[]{720,1080,2160}[i];vm.Restart();});
         Choose("Кадри за секунду",["30","60"],vm.S.fps==30?0:1,i=>{vm.S.fps=i==0?30:60;vm.Restart();});
         Choose("Вихід",["NV12","RGB24"],vm.Fast?0:1,i=>{vm.Fast=i==0;vm.Restart();});
-        Choose("Попередній перегляд",["Так","Ні"],vm.show?0:1,i=>{vm.show=i==0;vm.Frame=null;});
+        Choose("Попередній перегляд",["Так","Ні"],vm.show?0:1,i=>{vm.show=i==0;vm.Frame=null;vm.Apply();});
         Cards.Children.Add(ButtonFor("Заводські налаштування",()=>{vm.S=new();vm.Route=0;vm.Fast=vm.show=true;vm.Address="";vm.Restart();vm.Connect();Render();}));
     }
  }

@@ -23,7 +23,7 @@ final class Model: ObservableObject {
     func sync(_ send:Bool = true) {
         guard let data = try? JSONEncoder().encode(settings) else {return}
         UserDefaults.standard.set(data,forKey:"settings")
-        if send { capture.change(settings);link.send(Data([7])+data) }
+        if send && paired { capture.change(settings);link.send(Data([7])+data) }
     }
     init() {
         capture = Capture(link: link)
@@ -53,6 +53,7 @@ final class Model: ObservableObject {
     }
     func stop() {
         paired = false
+        actual = [:]
         dark = false
         pause()
         detail = ""
@@ -114,7 +115,7 @@ struct Home: View {
             ScrollView(.horizontal,showsIndicators:false){HStack{ForEach(specs.indices,id:\.self){i in pill(specs[i].1,i==selected){selected=i;entry=""}}}}
             VStack(alignment:.leading,spacing:12){
                 HStack{
-                    Text(String(format:"%.2f",model.actual[s.0] ?? value)).font(.system(size:36,weight:.medium,design:.rounded)).monospacedDigit()
+                    Text(auto && model.actual[s.0] == nil ? "—" : (s.0=="shutter" ? "1/" : "") + String(format:selected>=4 ? "%.0f":"%.2f",model.actual[s.0] ?? value)).font(.system(size:36,weight:.medium,design:.rounded)).monospacedDigit()
                     Spacer()
                     pill("AUTO",auto){
                         if auto {manual(value)}else{model.settings.autoKeys.append(s.0);model.sync()}
@@ -127,7 +128,8 @@ struct Home: View {
                 GeometryReader{g in
                     ZStack(alignment:.leading){
                         Capsule().fill(Color.black)
-                        Capsule().fill(orange).frame(width:max(18,g.size.width*CGFloat((value-s.3)/(s.4-s.3))))
+                        Capsule().fill(orange).frame(width:max(18,g.size.width*CGFloat(max(0,min(1,((auto ? model.actual[s.0] ?? value : value)-s.3)/(s.4-s.3))))))
+                        HStack{ForEach(0..<19,id:\.self){_ in Circle().fill(Color.white.opacity(0.68)).frame(width:3,height:3);Spacer(minLength:0)}}.padding(.horizontal,10)
                     }.contentShape(Rectangle()).gesture(DragGesture(minimumDistance:0).onChanged{e in
                         let x=s.3+Double(e.location.x/g.size.width)*(s.4-s.3)
                         manual((x/s.5).rounded()*s.5)
@@ -141,12 +143,30 @@ struct Home: View {
             }.disabled(blocked).padding().background(panel).cornerRadius(20)
             HStack{pill("Усе автоматично"){model.settings.autoKeys=specs.map{$0.0};model.sync()};pill("Заводські"){model.settings=Settings();model.sync()}}
             HStack{
-                pill("Профіль \(slot)"){slot=slot%3+1;note=""}
+                pill("Профіль \(slot)"){slot=slot%4+1;note=""}
                 pill("Зберегти"){UserDefaults.standard.set(try? JSONEncoder().encode(model.settings),forKey:"p\(slot)");note="Збережено"}
                 pill("Відкрити"){if let data=UserDefaults.standard.data(forKey:"p\(slot)"),let settings=try? JSONDecoder().decode(Settings.self,from:data){model.settings=settings;model.sync();note="Застосовано"}else{note="Порожній профіль"}}
             }
             Text(note).font(.caption)
-        }.animation(.easeOut(duration:0.2),value:selected)
+            ScrollView(.horizontal,showsIndicators:false){
+                HStack{
+                    ForEach([720,1080,2160],id:\.self){h in
+                        pill(h==2160 ? "4K" : "\(h)p",model.settings.height==h){model.settings.height=h;model.sync()}
+                    }
+                    ForEach([30,60],id:\.self){fps in
+                        pill("\(fps) к/с",model.settings.fps==fps){model.settings.fps=fps;model.sync()}
+                    }
+                }
+            }
+            ScrollView(.horizontal,showsIndicators:false){
+                HStack{
+                    ForEach(["back","wide","front"],id:\.self){lens in
+                        pill(lens=="back" ? "Основна" : lens=="wide" ? "Надширока" : "Передня",model.settings.lens==lens){model.settings.lens=lens;model.sync()}
+                    }
+                    pill("Мікрофон",model.settings.mic){model.settings.mic.toggle();model.sync()}
+                }
+            }
+        }.animation(.easeOut(duration:0.2),value:selected).animation(.easeOut(duration:0.16),value:auto)
     }
     var body: some View {
         GeometryReader { g in

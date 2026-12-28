@@ -343,7 +343,7 @@ extension Capture {
             d.unlockForConfiguration()
         }
         let temp = d.temperatureAndTintValues(for:d.deviceWhiteBalanceGains).temperature
-        let values:[String:Double] = ["zoom":a.contains("zoom") ? faceScale : Double(d.videoZoomFactor),"focus":Double(d.lensPosition),"bias":Double(d.exposureTargetBias),"iso":Double(d.iso),"shutter":1/max(0.000001,d.exposureDuration.seconds),"kelvin":Double(temp),"thermal":Double(ProcessInfo.processInfo.thermalState.rawValue),"bitrate":a.contains("bitrate") ? autoRate : config.bitrate,"x":faceX,"y":faceY,"scale":a.contains("zoom") ? faceScale : 1]
+        let values:[String:Double] = ["zoom":a.contains("zoom") ? faceScale : Double(d.videoZoomFactor),"focus":Double(d.lensPosition),"bias":Double(d.exposureMode == .custom ? d.exposureTargetOffset : d.exposureTargetBias),"iso":Double(d.iso),"shutter":1/max(0.000001,d.exposureDuration.seconds),"kelvin":Double(temp),"thermal":Double(ProcessInfo.processInfo.thermalState.rawValue),"bitrate":a.contains("bitrate") ? autoRate : config.bitrate,"x":faceX,"y":faceY,"scale":a.contains("zoom") ? faceScale : 1]
         telemetry(values)
         if let data = try? JSONEncoder().encode(values) { link.send(Data([8])+data) }
     }
