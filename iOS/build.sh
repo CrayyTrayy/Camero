@@ -6,7 +6,7 @@ xcodebuild -project Camero.xcodeproj -scheme Camero -configuration Release -dest
 app=build/Build/Products/Release-iphoneos/Camero.app
 test -f "$app/Camero"
 plutil -lint "$app/Info.plist"
-xcrun lipo -verify_arch arm64 "$app/Camero"
+xcrun lipo "$app/Camero" -verify_arch arm64
 for key in NSMicrophoneUsageDescription NSCameraUsageDescription NSLocalNetworkUsageDescription CFBundleExecutable CFBundleIdentifier MinimumOSVersion; do
   plutil -extract "$key" raw "$app/Info.plist"
 done
