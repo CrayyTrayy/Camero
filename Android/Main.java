@@ -29,34 +29,123 @@ public class Main extends Activity {
     Button b=new Button(this);b.setAllCaps(false);b.setText(text);b.setTextColor(Color.BLACK);
     GradientDrawable bg=new GradientDrawable();bg.setColor(color);bg.setCornerRadius(dp(30));b.setBackground(bg);return b;
  }
+ static final int orange=0xffff5714;
+ ImageView mark;
+ JSONObject params;
+ volatile Wire active;
+ volatile DatagramSocket discovery;
+ android.net.wifi.WifiManager.MulticastLock multicast;
+ final Map<Button,String[]> keys=new LinkedHashMap<>();
+ final Set<String> overrides=new HashSet<>();
+ LinearLayout column(int color){
+    LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);
+    GradientDrawable bg=new GradientDrawable();bg.setCornerRadius(dp(22));bg.setColor(color);l.setBackground(bg);
+    if(color!=0xff171717)l.setPadding(dp(13),dp(12),dp(13),dp(12));return l;
+ }
+ void group(LinearLayout parent,String title,String key,String[] names,String[] values){
+    TextView heading=label(title,14);heading.setGravity(Gravity.START);parent.addView(heading);
+    LinearLayout row=new LinearLayout(this);parent.addView(row);
+    for(int i=0;i<names.length;i++){
+        Button b=button(names[i],orange);b.setTextSize(13);b.setPadding(0,0,0,0);String value=values[i];
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(42),1);lp.setMargins(dp(2),0,dp(2),dp(10));row.addView(b,lp);
+        keys.put(b,new String[]{key,value});b.setOnClickListener(v->edit(key,key.equals("lens")?(Object)value:Integer.valueOf(value)));
+    }
+ }
+ void refresh(){
+    for(Map.Entry<Button,String[]> entry:keys.entrySet()){
+        String[] pair=entry.getValue();entry.getKey().getBackground().setTint(params.optString(pair[0]).equals(pair[1])?orange:0xffc5c5c5);
+    }
+    mic.setText(audio?"Мікрофон · увімкнено":"Мікрофон · вимкнено");mic.getBackground().setTint(audio?orange:0xffc5c5c5);
+ }
+ void edit(String key,Object value){
+    try{params.put(key,value);if(active==null)overrides.add(key);else publish();refresh();}catch(Exception ignored){}
+ }
+ final ExecutorService writer=Executors.newSingleThreadExecutor();
+ void publish(){
+    Wire w=active;if(w==null)return;
+    byte[] p=Wire.join(new byte[]{7},params.toString().getBytes(UTF_8));
+    writer.execute(()->{if(active==w)try{w.send(p);}catch(Exception e){try{w.socket.close();}catch(Exception ignored){}}});
+ }
+ void receive(Stream stream,JSONObject j){
+    if(stream.closed||client!=stream.wire.socket)return;
+    boolean first=active!=stream.wire;
+    active=stream.wire;
+    try{
+        for(String key:overrides)j.put(key,params.get(key));
+        boolean send=!overrides.isEmpty();overrides.clear();
+        audio=j.optBoolean("mic",true)&&checkSelfPermission(RECORD_AUDIO)==0;
+        if(audio!=j.optBoolean("mic",true)){j.put("mic",audio);send=true;}
+        params=new JSONObject(j.toString());refresh();
+        if(send)publish();
+        if(first)mark.setVisibility(View.GONE);
+        stream.update(j);
+    }catch(Exception e){stream.disconnect();}
+ }
+ void discover(ServerSocket owner){
+    try(DatagramSocket udp=new DatagramSocket(18767)){
+        if(server!=owner)return;
+        discovery=udp;udp.setSoTimeout(1500);
+        byte[] bytes=new byte[128];
+        while(server==owner){
+            DatagramPacket p=new DatagramPacket(bytes,bytes.length);
+            try{udp.receive(p);}catch(SocketTimeoutException wait){continue;}
+            String q=new String(bytes,0,p.getLength(),UTF_8);
+            if(!p.getAddress().isSiteLocalAddress()||!q.matches("Camero-Discover/1 [0-9a-f]{32}"))continue;
+            byte[] reply=q.replace("Discover","Phone").getBytes(UTF_8);
+            udp.send(new DatagramPacket(reply,reply.length,p.getAddress(),p.getPort()));
+        }
+    }catch(Exception ignored){}
+ }
+ @Override public void onDestroy(){writer.shutdownNow();super.onDestroy();}
  @Override public void onCreate(Bundle bundle){
     super.onCreate(bundle);
-    LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setBackgroundColor(0xff171717);
+    LinearLayout root=column(0xff171717);
     root.setOnApplyWindowInsetsListener((v,ins)->{int p=dp(14);v.setPadding(p+ins.getSystemWindowInsetLeft(),p+ins.getSystemWindowInsetTop(),p+ins.getSystemWindowInsetRight(),p+ins.getSystemWindowInsetBottom());return ins;});
-    root.addView(label("●   C A M E R O     /     Android",17));
-    preview=new TextureView(this);root.addView(preview,new LinearLayout.LayoutParams(-1,0,1));
-    state=label("USB-модем або локальна мережа Wi-Fi",14);root.addView(state);
-    addresses=label("На ПК виберіть Wi-Fi",13);root.addView(addresses);
-    LinearLayout row=new LinearLayout(this);start=button("Підключити",0xffff5714);mic=button("Мікрофон ✓",0xffc5c5c5);
-    row.addView(start,new LinearLayout.LayoutParams(0,dp(48),1));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(48),1);lp.leftMargin=dp(10);row.addView(mic,lp);root.addView(row);setContentView(root);
+    TextView title=label("◌   C A M E R O",19);title.setGravity(Gravity.START);root.addView(title);
+    ScrollView scroll=new ScrollView(this);scroll.setVerticalScrollBarEnabled(false);
+    LinearLayout stack=column(0xff171717);scroll.addView(stack);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+    LinearLayout connect=column(0xff101010);stack.addView(connect);
+    state=label("Готово до підключення",16);connect.addView(state);
+    FrameLayout frame=new FrameLayout(this);
+    preview=new TextureView(this);preview.setAlpha(0);frame.addView(preview);
+    mark=new ImageView(this);mark.setImageResource(getApplicationInfo().icon);
+    frame.addView(mark,new FrameLayout.LayoutParams(dp(92),dp(92),Gravity.CENTER));
+    connect.addView(frame,new LinearLayout.LayoutParams(-1,dp(166)));
+    addresses=label("На ПК виберіть Wi-Fi або Авто",14);addresses.setTextIsSelectable(true);connect.addView(addresses);
+    start=button("Підключити",orange);connect.addView(start,new LinearLayout.LayoutParams(-1,dp(48)));
+    stack.addView(label("К А М Е Р А",12));
+    LinearLayout config=column(0xff252525);stack.addView(config);
+    group(config,"Роздільність","height",new String[]{"720p","1080p","4K"},new String[]{"720","1080","2160"});
+    group(config,"Кадри за секунду","fps",new String[]{"30","60"},new String[]{"30","60"});
+    group(config,"Об’єктив","lens",new String[]{"Основна","Широка","Передня"},new String[]{"back","wide","front"});
+    mic=button("Мікрофон · увімкнено",orange);config.addView(mic,new LinearLayout.LayoutParams(-1,dp(48)));
+    stack.addView(label("Обидва пристрої мають бути в одній мережі. Якщо код не з’являється, введіть IP телефона в Camero Studio → Підключення.",13));
+    setContentView(root);
+    try{params=new JSONObject("{\"height\":1080,\"fps\":30,\"lens\":\"back\",\"mic\":true}");}catch(Exception ignored){}
+    refresh();
     start.setOnClickListener(v->{if(server!=null)stop();else if(checkSelfPermission(CAMERA)!=0||audio&&checkSelfPermission(RECORD_AUDIO)!=0)requestPermissions(new String[]{CAMERA,RECORD_AUDIO},1);else listen();});
-    mic.setOnClickListener(v->{audio=!audio;mic.setText(audio?"Мікрофон ✓":"Без звуку");});
+    mic.setOnClickListener(v->{if(!audio&&checkSelfPermission(RECORD_AUDIO)!=0){requestPermissions(new String[]{RECORD_AUDIO},2);return;}audio=!audio;edit("mic",audio);});
  }
  @Override public void onRequestPermissionsResult(int code,String[] names,int[] grants){
     super.onRequestPermissionsResult(code,names,grants);
+    if(code==2){audio=checkSelfPermission(RECORD_AUDIO)==0;edit("mic",audio);return;}
     if(checkSelfPermission(CAMERA)!=PackageManager.PERMISSION_GRANTED){state.setText("Дозвольте доступ до камери");return;}
-    if(checkSelfPermission(RECORD_AUDIO)!=0){audio=false;mic.setText("Без звуку");}
-    if(visible)listen();
+    if(checkSelfPermission(RECORD_AUDIO)!=0){audio=false;edit("mic",false);}
+    if(visible)listen();else pendingStart=true;
  }
+ boolean pendingStart;
+ @Override protected void onResume(){super.onResume();if(pendingStart){pendingStart=false;listen();}}
  @Override protected void onStart(){super.onStart();visible=true;}
  @Override protected void onStop(){visible=false;stop();super.onStop();}
  void stop(){
-    ServerSocket old=server;server=null;
+    ServerSocket old=server;server=null;active=null;mark.setVisibility(View.VISIBLE);
+    if(discovery!=null)discovery.close();
+    if(multicast!=null&&multicast.isHeld())multicast.release();
     try{if(old!=null)old.close();}catch(Exception ignored){}
     try{if(client!=null)client.close();}catch(Exception ignored){}
     if(dialog!=null)dialog.cancel();
     if(ad!=null)try{nsd.unregisterService(ad);}catch(Exception ignored){}
-    ad=null;preview.setAlpha(0);start.setText("Підключити");state.setText("Зупинено");
+    ad=null;preview.setAlpha(0);start.setText("Підключити");state.setText("Готово до підключення");
     addresses.setText("На ПК виберіть Wi-Fi");getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
  }
  void listen(){
@@ -64,6 +153,11 @@ public class Main extends Activity {
     try{
         ServerSocket s=new ServerSocket();s.setReuseAddress(true);s.bind(new InetSocketAddress(18766));server=s;
         start.setText("Зупинити");getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        try{
+            multicast=getSystemService(android.net.wifi.WifiManager.class).createMulticastLock("Camero");
+            multicast.acquire();
+        }catch(Exception ignored){}
+        new Thread(()->discover(s),"Camero discovery").start();
         new Thread(()->accept(s),"Camero LAN").start();
         nsd=(NsdManager)getSystemService(NSD_SERVICE);NsdServiceInfo info=new NsdServiceInfo();
         info.setServiceName("Camero Android");info.setServiceType("_camero4._tcp.");info.setPort(18766);
@@ -100,11 +194,11 @@ public class Main extends Activity {
                 while(server==s){
                     byte[] msg=wire.read();
                     if(msg[0]==5)wire.send(msg);
-                    if(msg[0]==4)stream.update(new JSONObject(new String(msg,1,msg.length-1,UTF_8)));
+                    if(msg[0]==4){JSONObject j=new JSONObject(new String(msg,1,msg.length-1,UTF_8));runOnUiThread(()->receive(stream,j));}
                 }
             }
         }catch(Exception ex){last="Очікування ПК · "+ex.getClass().getSimpleName();}
-        finally{if(server==s){client=null;runOnUiThread(()->{if(dialog!=null)dialog.dismiss();});}}
+        finally{if(server==s){client=null;active=null;runOnUiThread(()->{mark.setVisibility(View.VISIBLE);if(dialog!=null)dialog.dismiss();});}}
     }
  }
 }

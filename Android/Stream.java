@@ -47,8 +47,15 @@ final class Stream implements AutoCloseable {
         if(facing==null||facing!=(front?0:1))continue;
         StreamConfigurationMap map=ch.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
         if(map==null||map.getOutputSizes(MediaCodec.class)==null||!Arrays.asList(map.getOutputSizes(MediaCodec.class)).contains(new Size(width,height)))continue;
-        float score=lens.equals("wide")?ch.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)[0]:1;
+        float[] lengths=ch.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS);
+        float score=lens.equals("wide")&&lengths!=null&&lengths.length>0?lengths[0]:1;
         if(score<best){id=candidate;chars=ch;best=score;}
+    }
+    if(id==null && height>720){
+        JSONObject fallback=new JSONObject(desired.toString());
+        fallback.put("height",height==2160?1080:720).put("fps",30).put("lens","back");
+        wire.send(Wire.join(new byte[]{7},fallback.toString().getBytes(StandardCharsets.UTF_8)));
+        report("Перехід на сумісний формат");return;
     }
     if(id==null)throw new IllegalArgumentException();
     sensor=chars.get(CameraCharacteristics.SENSOR_ORIENTATION);
@@ -151,7 +158,7 @@ final class Stream implements AutoCloseable {
     if(recorder!=null||app.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)!=0)return;
     try{
         int min=AudioRecord.getMinBufferSize(48000,16,2);
-        AudioRecord a=new AudioRecord(MediaRecorder.AudioSource.MIC,48000,16,2,Math.max(9600,min*2));
+        AudioRecord a=new AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION,48000,16,2,Math.max(9600,min*2));
         recorder=a;a.startRecording();
         new Thread(()->{
             byte[] buf=new byte[1920];

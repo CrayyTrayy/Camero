@@ -83,6 +83,28 @@ static class Discovery
         }catch(Exception e) when(e is SocketException or OperationCanceledException){}
         return results.ToArray();
     }
+    static async Task<IPAddress[]> LocateAndroid(UnicastIPAddressInformation nic,CancellationToken ct){
+        HashSet<IPAddress> result=[];
+        try{
+            using var udp=new UdpClient(new IPEndPoint(nic.Address,0)){EnableBroadcast=true};
+            byte[] host=nic.Address.GetAddressBytes(), mask=nic.IPv4Mask.GetAddressBytes();
+            for(int i=0;i<4;i++)host[i]|=(byte)~mask[i];
+            string token=Guid.NewGuid().ToString("N");
+            byte[] query=Encoding.ASCII.GetBytes("Camero-Discover/1 "+token);
+            byte[] answer=Encoding.ASCII.GetBytes("Camero-Phone/1 "+token);
+            using var limit=CancellationTokenSource.CreateLinkedTokenSource(ct);
+            limit.CancelAfter(900);
+            foreach(var target in new[]{new IPAddress(host),IPAddress.Broadcast}){
+                try{await udp.SendAsync(query,new IPEndPoint(target,18767),limit.Token);}catch(SocketException){}
+            }
+            while(!limit.IsCancellationRequested){
+                var reply=await udp.ReceiveAsync(limit.Token);
+                if(reply.RemoteEndPoint.Port==18767 && reply.Buffer.SequenceEqual(answer) && Local(nic,reply.RemoteEndPoint.Address))
+                    result.Add(reply.RemoteEndPoint.Address);
+            }
+        }catch(Exception e)when(e is SocketException or OperationCanceledException){}
+        return result.ToArray();
+    }
     public static async Task<IPAddress[]> Find(string manual,CancellationToken ct){
 #if CABLE_LAB
         if(manual=="127.0.0.1")return [IPAddress.Loopback];
@@ -95,6 +117,6 @@ static class Discovery
             n.NetworkInterfaceType is NetworkInterfaceType.Ethernet or NetworkInterfaceType.Wireless80211)
             .SelectMany(n=>n.GetIPProperties().UnicastAddresses).Where(a=>Private(a.Address)).ToArray();
         if(manual.Length!=0)return IPAddress.TryParse(manual,out var ip)&&nets.Any(n=>Local(n,ip))?[ip]:[];
-        return (await Task.WhenAll(nets.Select(n=>Browse(n,ct)))).SelectMany(a=>a).Distinct().ToArray();
+        return (await Task.WhenAll(nets.SelectMany(n=>new[]{Browse(n,ct),LocateAndroid(n,ct)}))).SelectMany(a=>a).Distinct().ToArray();
     }
 }
