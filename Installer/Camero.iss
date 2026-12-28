@@ -1,14 +1,14 @@
 [Setup]
 AppId=CameroStudioDesktop
 AppName=Camero Studio
-AppVersion=0.4.0
+AppVersion=1.0.0
 DefaultDirName={autopf}\Camero
 DefaultGroupName=Camero Studio
 OutputDir=..\release
 OutputBaseFilename=Camero-Setup-x64
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
-MinVersion=10.0
+MinVersion=10.0.17763
 PrivilegesRequired=admin
 WizardStyle=modern
 Compression=lzma2/fast
@@ -23,9 +23,8 @@ Name: "uk"; MessagesFile: "compiler:Languages\Ukrainian.isl"
 Name: "en"; MessagesFile: "compiler:Default.isl"
 
 [Files]
-Source: "..\out\Camero.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\Native\CameroDecode.dll"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\Native\CameroCamera.dll"; DestDir: "{app}"; Flags: ignoreversion regserver
+Source: "..\out-winui\*"; DestDir: "{app}"; Excludes: "CameroCamera.dll,*.pdb,Studio-*.png"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\out-winui\CameroCamera.dll"; DestDir: "{app}"; Flags: ignoreversion regserver
 Source: "..\Native\*LICENSE*"; DestDir: "{app}\Licenses"; Flags: ignoreversion
 Source: "..\README-UA.md"; DestDir: "{app}"; Flags: ignoreversion
 

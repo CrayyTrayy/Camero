@@ -1,3 +1,4 @@
+using Camero;
 using System.Runtime.InteropServices;
 using System.Threading.Channels;
 sealed class Direct(Link link,nint camera,int w,int h,int fps,bool nv12=false,Action<byte[]>? preview=null): IDisposable
@@ -15,7 +16,9 @@ sealed class Direct(Link link,nint camera,int w,int h,int fps,bool nv12=false,Ac
     readonly System.Collections.Concurrent.ConcurrentQueue<byte[]> pool=new();
     Channel<byte[]> ready=null!;
     void Initialize()=>ready=Channel.CreateBounded<byte[]>(new BoundedChannelOptions(nv12?2:1){FullMode=BoundedChannelFullMode.DropOldest},b=>pool.Enqueue(b));
+    [DllImport("libyuv")]static extern unsafe int NV12Scale(byte* y,int sy,byte* uv,int suv,int w,int h,byte* dest,int dy,byte* duv,int stride,int dw,int dh,int filter);
     unsafe void Deliver(){
+        byte[]? crop=null;
         byte[] output=new byte[nv12?w*h*3/2:w*h*3];
         if(nv12){Array.Fill(output,(byte)16,0,w*h);Array.Fill(output,(byte)128,w*h,w*h/2);}
         long nextPreview=0;
@@ -25,6 +28,15 @@ sealed class Direct(Link link,nint camera,int w,int h,int fps,bool nv12=false,Ac
             try{
                 if(!ready.Reader.WaitToReadAsync(timeout.Token).AsTask().GetAwaiter().GetResult())break;
                 if(!ready.Reader.TryRead(out var yuv))continue;
+                var original=yuv;
+                var m=link.Live;var scale=Math.Clamp(m.GetValueOrDefault("scale",1),1,2.5);
+                if(scale>1.02){
+                    crop??=new byte[yuv.Length];crop[0]=1;
+                    int cw=(int)(w/scale)&~1,ch=(int)(h/scale)&~1;
+                    int x=Math.Clamp((int)(m.GetValueOrDefault("x",.5)*w)-cw/2,0,w-cw)&~1;
+                    int y=Math.Clamp((int)(m.GetValueOrDefault("y",.5)*h)-ch/2,0,h-ch)&~1;
+                    fixed(byte* p=yuv,d=crop)if(NV12Scale(p+1+y*w+x,w,p+1+w*h+y/2*w+x,w,cw,ch,d+1,w,d+1+w*h,w,w,h,2)==0)yuv=crop;
+                }
                 if(nv12){
                     fixed(byte* p=yuv)Camera.SendRaw(camera,(nint)(p+1));
                 }else if(PixelConverter.Convert(yuv,yuv.Length,output,w,h)) Camera.scSendFrame(camera,output);
@@ -32,7 +44,7 @@ sealed class Direct(Link link,nint camera,int w,int h,int fps,bool nv12=false,Ac
                     nextPreview=Environment.TickCount64+100;
                     preview(yuv);
                 }
-                pool.Enqueue(yuv);
+                pool.Enqueue(original);
                 black=false;
                 Interlocked.Increment(ref link.Delivered);
                 link.DecoderError="";
@@ -79,6 +91,7 @@ sealed class Direct(Link link,nint camera,int w,int h,int fps,bool nv12=false,Ac
         link.DecoderError="";
     }
 }
+
 
 
 

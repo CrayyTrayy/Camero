@@ -1,0 +1,28 @@
+<Window x:Class="Camero.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="Camero Studio">
+<Grid x:Name="Root" Background="#171717" Padding="22,0,22,20" RowDefinitions="64,*,Auto" RowSpacing="14">
+<Grid x:Name="TitleBar"><StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+<FontIcon Glyph="&#xE722;" Foreground="#FF5714" FontSize="23"/><TextBlock Text="CAMERO" CharacterSpacing="190" FontWeight="SemiBold" FontSize="18"/><TextBlock Text="СТУДІЯ   /   01" Foreground="#909090" VerticalAlignment="Center" FontSize="11" CharacterSpacing="130"/>
+</StackPanel></Grid>
+<Grid Grid.Row="1" ColumnDefinitions="64,*,Auto" ColumnSpacing="16">
+<Border Background="#252525" CornerRadius="22" Padding="8,14"><StackPanel x:Name="Rail" Spacing="14"/></Border>
+<Grid Grid.Column="1" RowDefinitions="*,Auto" RowSpacing="14">
+<Border Background="#101010" CornerRadius="24">
+<Grid><Image x:Name="Preview" Stretch="Uniform"/>
+<StackPanel x:Name="Empty" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="16">
+<Canvas x:Name="Orbit" Width="152" Height="152" HorizontalAlignment="Center"/>
+<TextBlock Text="Очікування iPhone" FontSize="26" HorizontalAlignment="Center"/>
+<TextBlock Text="Відкрийте Camero на телефоні й натисніть «Підключити»" TextWrapping="Wrap" HorizontalAlignment="Center" Foreground="#AAAAAA" TextAlignment="Center" MaxWidth="330"/>
+</StackPanel>
+<StackPanel Orientation="Horizontal" Margin="18" VerticalAlignment="Top" Spacing="8"><Ellipse Width="8" Height="8" Fill="#FF5714"/><TextBlock x:Name="Connection" FontSize="13"/></StackPanel>
+<TextBlock x:Name="Info" Margin="20" VerticalAlignment="Bottom" Foreground="#C5C5C5" TextWrapping="Wrap" FontSize="12"/>
+</Grid></Border>
+<Grid ColumnDefinitions="*,*,*,*" ColumnSpacing="10" Grid.Row="1"><Border Grid.Column="0" CornerRadius="18" Background="#252525" Padding="16,13"><StackPanel Spacing="5"><TextBlock Text="КАДРИ / С" FontSize="10" CharacterSpacing="120" Foreground="#BBBBBB"/><TextBlock x:Name="Stat0" Text="—" FontSize="27" Foreground="White"/></StackPanel></Border><Border Grid.Column="1" CornerRadius="18" Background="#252525" Padding="16,13"><StackPanel Spacing="5"><TextBlock Text="ЗАТРИМКА" FontSize="10" CharacterSpacing="120" Foreground="#BBBBBB"/><TextBlock x:Name="Stat1" Text="—" FontSize="27" Foreground="White"/></StackPanel></Border><Border Grid.Column="2" CornerRadius="18" Background="#252525" Padding="16,13"><StackPanel Spacing="5"><TextBlock Text="МБІТ / С" FontSize="10" CharacterSpacing="120" Foreground="#BBBBBB"/><TextBlock x:Name="Stat2" Text="—" FontSize="27" Foreground="White"/></StackPanel></Border><Border Grid.Column="3" CornerRadius="18" Background="#FF5714" Padding="16,13"><StackPanel Spacing="5"><TextBlock Text="НАГРІВ" FontSize="10" CharacterSpacing="120" Foreground="Black"/><TextBlock x:Name="Stat3" Text="—" FontSize="20" Foreground="Black"/></StackPanel></Border></Grid></Grid>
+<Grid Grid.Column="2" Width="390" x:Name="Side" RowDefinitions="Auto,*" RowSpacing="14">
+<Grid ColumnDefinitions="*,Auto"><TextBlock x:Name="Heading" Text="Камера" FontSize="22" VerticalAlignment="Center"/><Button Grid.Column="1" x:Name="All" Content="Усе автоматично" Background="#C5C5C5" Foreground="Black"/></Grid>
+<ScrollViewer Grid.Row="1" HorizontalScrollMode="Disabled" VerticalScrollBarVisibility="Hidden"><StackPanel x:Name="Cards" Spacing="10"/></ScrollViewer>
+</Grid></Grid>
+<Border Grid.Row="2" Background="#252525" CornerRadius="22" Padding="16,12">
+<Grid ColumnDefinitions="*,Auto,*"><StackPanel x:Name="Left" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center"/>
+<StackPanel Grid.Column="1" Orientation="Horizontal" x:Name="Center" Spacing="12" VerticalAlignment="Center"/>
+<StackPanel Grid.Column="2" x:Name="Right" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" VerticalAlignment="Center"/>
+</Grid></Border></Grid></Window>

@@ -89,7 +89,12 @@ sealed class Link
 {
     readonly ECDiffieHellman identity=ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
     public volatile string Match="",Report="";
-    public Action<byte[]>? Audio;
+    public Action<byte[]>? Audio,Media,Remote;
+    public volatile Dictionary<string,double> Live=new();
+    public long Bytes;
+    public int Latency=>rtt;
+    public string Connected=>active==null?"":usb?"USB":"Wi-Fi";
+    public string Message=>mux+"  "+Network;
     public volatile string Network="";
     public volatile string Address="";
     TcpClient? matching;
@@ -214,7 +219,13 @@ sealed class Link
                     using var deadline=CancellationTokenSource.CreateLinkedTokenSource(ct);deadline.CancelAfter(6000);
                     byte[] data=await wire.Read(deadline.Token);
                     if(data[0]==5&&data.Length==9)rtt=(int)(Environment.TickCount64-BitConverter.ToInt64(data,1));
+                    else if(data[0]==7&&data.Length<=4096)Remote?.Invoke(data[1..]);
+                    else if(data[0]==8&&data.Length<=4096){
+                        try{Live=JsonSerializer.Deserialize<Dictionary<string,double>>(data.AsSpan(1))??new();}catch(JsonException){}
+                    }
                     else if(data[0] is 1 or 2 or 3 or 6){
+                        if(data[0] is 1 or 2)Interlocked.Add(ref Bytes,data.Length);
+                        if(data[0] is 1 or 2 or 3)Media?.Invoke(data);
                         if(data[0]==6)Report=Encoding.UTF8.GetString(data,1,Math.Min(data.Length-1,512));
                         if(data[0]==3)Audio?.Invoke(data);
                         if(data[0] is 1 or 2)DirectFrames?.Writer.TryWrite(data);
