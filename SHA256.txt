@@ -1,0 +1,2 @@
+1cf4a5a0546ba7e0289a531890da33445219a91510098d07dd673b59224fe0bd  Camero-Setup-x64.exe
+7c3ea01effba54bb32b93d0d852148cbdada998c75c1b6caa83bec9a76514c68  Camero-unsigned.ipa
