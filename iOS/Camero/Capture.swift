@@ -35,6 +35,7 @@ final class Capture: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, AVC
     private var connected = false
     private var micReady = false
     private var warned = false
+    private var videoFailureReported = false
     private var generation = 0
     var status: (String) -> Void = { _ in }
 
@@ -141,6 +142,7 @@ final class Capture: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, AVC
             }
         }
         warned = false
+        videoFailureReported = false
     }
     private func controls() throws {
         guard let d = camera else { return }
@@ -202,9 +204,16 @@ final class Capture: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, AVC
         guard let pixel = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
         let id = generation
         let result = VTCompressionSessionEncodeFrame(encoder,imageBuffer:pixel,presentationTimeStamp:CMSampleBufferGetPresentationTimeStamp(sampleBuffer),duration:CMTime(value:1,timescale:Int32(config.fps)),frameProperties:nil,infoFlagsOut:nil) { [weak self] status,_,sample in
-            guard let self, status == noErr, let sample else { return }
+            guard let self else { return }
             self.queue.async {
-                guard self.generation == id, let bytes = Self.annexB(sample) else { return }
+                guard self.generation == id else { return }
+                guard status == noErr, let sample, let bytes = Self.annexB(sample) else {
+                    if status != noErr && !self.videoFailureReported {
+                        self.videoFailureReported = true
+                        self.report("Помилка кодування \(status). Зменште FPS або роздільність.")
+                    }
+                    return
+                }
                 self.link.send(bytes)
             }
         }

@@ -95,7 +95,7 @@ struct Home: View {
                         Button("Затемнити екран") { model.dark = true }
                         Button("Зупинити",role:.destructive) { model.stop() }.buttonStyle(.bordered)
                     } else {
-                        Text("Запустіть Camero на Windows. Підключіть USB або приєднайтеся до тієї ж мережі Wi-Fi.").foregroundStyle(.secondary)
+                        Text("Для USB запустіть Camero Studio на ПК, підключіть кабель і підтвердьте довіру до ПК. Для Wi-Fi відкрийте Camero Wi-Fi.").foregroundStyle(.secondary)
                         Button("Підключити через USB") { Task { await model.scan(usb: true) } }.buttonStyle(.borderedProminent).tint(.mint).foregroundStyle(.black)
                         Button("Wi-Fi · сканувати QR-код ПК") { Task { await model.scan() } }.buttonStyle(.borderedProminent).tint(.mint).foregroundStyle(.black)
                     }
@@ -106,6 +106,14 @@ struct Home: View {
             Button("Коди однакові") { model.link.confirm(true) }
             Button("Відхилити",role: .cancel) { model.link.confirm(false) }
         } message: { Text("Дозвольте передачу лише якщо цей самий код показує Camero USB на вашому ПК.") }
+        .onReceive(NotificationCenter.default.publisher(for: ProcessInfo.thermalStateDidChangeNotification)) { _ in
+            if ProcessInfo.processInfo.thermalState == .critical && model.paired {
+                model.stop()
+                model.state = "Передачу зупинено через перегрів. Дайте телефону охолонути."
+            } else if ProcessInfo.processInfo.thermalState == .serious && model.paired {
+                model.detail = "Телефон нагрівається. Зменште роздільність або FPS на ПК."
+            }
+        }
         .sheet(isPresented:$model.scanning) {
             Scanner { value in model.accept(value) } failed: { error in model.scanning = false;model.state = error }
         }

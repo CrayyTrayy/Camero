@@ -6,6 +6,10 @@ xcodebuild -project Camero.xcodeproj -scheme Camero -configuration Release -dest
 app=build/Build/Products/Release-iphoneos/Camero.app
 test -f "$app/Camero"
 plutil -lint "$app/Info.plist"
+xcrun lipo -verify_arch arm64 "$app/Camero"
+for key in NSMicrophoneUsageDescription NSCameraUsageDescription NSLocalNetworkUsageDescription CFBundleExecutable CFBundleIdentifier MinimumOSVersion; do
+  plutil -extract "$key" raw "$app/Info.plist"
+done
 stage=$(mktemp -d)
 mkdir "$stage/Payload"
 ditto "$app" "$stage/Payload/Camero.app"
