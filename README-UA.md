@@ -1,4 +1,4 @@
-# Camero Studio 1.0.4 • Windows x64 та iPhone
+# Camero Studio • Windows x64 та iPhone
 
 ## Встановлення та перевірка USB
 
