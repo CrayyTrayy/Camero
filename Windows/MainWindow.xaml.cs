@@ -77,7 +77,8 @@ public sealed partial class MainWindow:Window {
         
     };
     vm.Restart();if(!Environment.GetCommandLineArgs().Contains("--screens"))vm.Connect();Render();timer.Tick+=(_,_)=>Tick();timer.Start();CompositionTarget.Rendering+=Present;
-    Closed+=(_,_)=>{CompositionTarget.Rendering-=Present;timer.Stop();vm.Dispose();};
+    var tray=new Tray(this);
+    Closed+= (_,_)=>{tray.Dispose();CompositionTarget.Rendering-=Present;timer.Stop();vm.Dispose();};
  }
  async void CaptureScreens(object sender,RoutedEventArgs args){
     Root.Loaded-=CaptureScreens;

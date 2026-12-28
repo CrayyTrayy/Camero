@@ -33,6 +33,7 @@ final class Capture: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, AVC
     private let link: Transport
     private var encoder: VTCompressionSession?
     private var camera: AVCaptureDevice?
+    private var rotation: AVCaptureDevice.RotationCoordinator?
     private var config = Settings()
     private var connected = false
     private var micReady = false
@@ -112,6 +113,7 @@ final class Capture: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, AVC
         if session.isRunning { session.stopRunning() }
         if let encoder { VTCompressionSessionInvalidate(encoder) }
         encoder = nil
+        rotation = nil
         camera = nil
     }
     private func configure() throws {
@@ -141,12 +143,14 @@ final class Capture: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, AVC
         device.activeVideoMaxFrameDuration = duration
         device.unlockForConfiguration()
         camera = device
+        rotation = AVCaptureDevice.RotationCoordinator(device:device,previewLayer:nil)
         guard session.canAddOutput(video) else { throw Failure.output }
         session.addOutput(video)
         video.alwaysDiscardsLateVideoFrames = true
         video.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange]
         video.setSampleBufferDelegate(self, queue: queue)
         if let connection = video.connection(with: .video) {
+            if connection.isVideoRotationAngleSupported(0) { connection.videoRotationAngle = 0 }
             if connection.isVideoStabilizationSupported { connection.preferredVideoStabilizationMode = .off }
             if connection.isVideoMirroringSupported {
                 connection.automaticallyAdjustsVideoMirroring = false
@@ -319,17 +323,21 @@ extension Capture {
             autoRate = min(top,max(2,link.congested ? autoRate * 0.78 : autoRate + 0.5))
             VTSessionSetProperty(encoder,key:kVTCompressionPropertyKey_AverageBitRate,value:NSNumber(value:Int(autoRate*1e6)))
         }
+        let angle = rotation?.videoRotationAngleForHorizonLevelCapture ?? 0
+        let turn = angle.isFinite ? ((Int((angle/90).rounded()) % 4)+4)%4 : 0
         if a.contains("zoom") && !detecting {
             detecting = true
             vision.async {
                 let request = VNDetectFaceRectanglesRequest()
-                try? VNImageRequestHandler(cvPixelBuffer:pixel,orientation:.up,options:[:]).perform([request])
+                try? VNImageRequestHandler(cvPixelBuffer:pixel,orientation:[.up,.right,.down,.left][turn],options:[:]).perform([request])
                 let rect = request.results?.max(by: { $0.boundingBox.width < $1.boundingBox.width })?.boundingBox
                 self.queue.async {
                     self.detecting = false
                     guard self.camera === d, self.config.autoKeys.contains("zoom") else { return }
-                    self.faceX = self.faceX*0.65 + Double(rect?.midX ?? 0.5)*0.35
-                    self.faceY = self.faceY*0.65 + (1-Double(rect?.midY ?? 0.5))*0.35
+                    let x = Double(rect?.midX ?? 0.5), y = 1-Double(rect?.midY ?? 0.5)
+                    let raw = [(x,y),(y,1-x),(1-x,1-y),(1-y,x)][turn]
+                    self.faceX = self.faceX*0.65 + raw.0*0.35
+                    self.faceY = self.faceY*0.65 + raw.1*0.35
                     self.faceScale = self.faceScale*0.7 + min(2.5,max(1,0.46/Double(rect?.height ?? 0.46)))*0.3
                 }
             }
@@ -359,7 +367,7 @@ extension Capture {
             d.unlockForConfiguration()
         }
         let gains = safeGains(d.deviceWhiteBalanceGains,d,manual:false)
-        var values:[String:Double] = ["capture":captureFPS,"zoom":a.contains("zoom") ? faceScale : Double(d.videoZoomFactor),"focus":Double(d.lensPosition),"bias":Double(d.exposureMode == .custom ? d.exposureTargetOffset : d.exposureTargetBias),"iso":Double(d.iso),"shutter":1/max(0.000001,d.exposureDuration.seconds),"thermal":Double(ProcessInfo.processInfo.thermalState.rawValue),"bitrate":a.contains("bitrate") ? autoRate : config.bitrate,"x":faceX,"y":faceY,"scale":a.contains("zoom") ? faceScale : 1]
+        var values:[String:Double] = ["rotation":Double(turn*90),"capture":captureFPS,"zoom":a.contains("zoom") ? faceScale : Double(d.videoZoomFactor),"focus":Double(d.lensPosition),"bias":Double(d.exposureMode == .custom ? d.exposureTargetOffset : d.exposureTargetBias),"iso":Double(d.iso),"shutter":1/max(0.000001,d.exposureDuration.seconds),"thermal":Double(ProcessInfo.processInfo.thermalState.rawValue),"bitrate":a.contains("bitrate") ? autoRate : config.bitrate,"x":faceX,"y":faceY,"scale":a.contains("zoom") ? faceScale : 1]
         if let gains {
             let t = d.temperatureAndTintValues(for:gains).temperature
             if t.isFinite { values["kelvin"] = Double(t) }

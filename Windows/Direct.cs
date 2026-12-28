@@ -17,6 +17,33 @@ sealed class Direct(Link link,nint camera,int w,int h,int fps,bool nv12=false,Ac
     Channel<byte[]> ready=null!;
     void Initialize()=>ready=Channel.CreateBounded<byte[]>(new BoundedChannelOptions(nv12?2:1){FullMode=BoundedChannelFullMode.DropOldest},b=>pool.Enqueue(b));
     [DllImport("libyuv")]static extern unsafe int NV12Scale(byte* y,int sy,byte* uv,int suv,int w,int h,byte* dest,int dy,byte* duv,int stride,int dw,int dh,int filter);
+    [DllImport("libyuv")]static extern unsafe int NV12ToI420Rotate(byte* y,int sy,byte* uv,int suv,byte* dy,int ys,byte* u,int us,byte* v,int vs,int width,int height,int rotation);
+    [DllImport("libyuv")]static extern unsafe int I420ToNV12(byte* y,int sy,byte* u,int su,byte* v,int sv,byte* dy,int dys,byte* uv,int duvs,int width,int height);
+    byte[]? reduced,planar,oriented;
+    unsafe byte[] Rotate(byte[] src,int angle){
+        if(angle is not (90 or 180 or 270))return src;
+        bool portrait=angle!=180;
+        int dw=portrait?(h*h/w)&~3:w,offset=(w-dw)/2;
+        int sw=portrait?h:w,sh=portrait?dw:h,n=sw*sh;
+        if(oriented==null){
+            oriented=new byte[src.Length];oriented[0]=1;
+            planar=new byte[src.Length];reduced=new byte[h*h*3/2];
+        }
+        fixed(byte* a=src,b=reduced,c=planar,d=oriented){
+            byte* input=a+1;
+            if(portrait){
+                if(NV12Scale(input,w,input+w*h,w,w,h,b,sw,b+n,sw,sw,sh,2)!=0)return src;
+                input=b;
+            }
+            if(NV12ToI420Rotate(input,sw,input+n,sw,c,dw,c+n,dw/2,c+n+n/4,dw/2,sw,sh,angle)!=0)return src;
+            if(portrait && lastAngle==180 || lastAngle==0){
+                new Span<byte>(d+1,w*h).Fill(16);new Span<byte>(d+1+w*h,w*h/2).Fill(128);
+            }
+            lastAngle=angle;
+            return I420ToNV12(c,dw,c+n,dw/2,c+n+n/4,dw/2,d+1+offset,w,d+1+w*h+offset,w,dw,h)==0?oriented:src;
+        }
+    }
+    int lastAngle;
     unsafe void Deliver(){
         byte[]? crop=null;
         byte[] output=new byte[nv12?w*h*3/2:w*h*3];
@@ -37,6 +64,7 @@ sealed class Direct(Link link,nint camera,int w,int h,int fps,bool nv12=false,Ac
                     int y=Math.Clamp((int)(m.GetValueOrDefault("y",.5)*h)-ch/2,0,h-ch)&~1;
                     fixed(byte* p=yuv,d=crop)if(NV12Scale(p+1+y*w+x,w,p+1+w*h+y/2*w+x,w,cw,ch,d+1,w,d+1+w*h,w,w,h,2)==0)yuv=crop;
                 }
+                yuv=Rotate(yuv,(int)m.GetValueOrDefault("rotation"));
                 if(nv12){
                     fixed(byte* p=yuv)Camera.SendRaw(camera,(nint)(p+1));
                 }else if(PixelConverter.Convert(yuv,yuv.Length,output,w,h)) Camera.scSendFrame(camera,output);

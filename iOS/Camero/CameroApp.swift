@@ -82,11 +82,11 @@ struct Home: View {
     func pill(_ title:String,_ active:Bool=false,_ action:@escaping ()->Void)-> some View {
         Button(action:action){Text(title).font(.system(size:13,weight:.semibold)).padding(.horizontal,13).frame(minHeight:38).background(active ? orange : Color(white:0.77)).foregroundStyle(.black).clipShape(Capsule())}.buttonStyle(.plain)
     }
-    var camera: some View {
+    func camera(_ landscape: Bool, height: CGFloat) -> some View {
         VStack(spacing:12) {
             HStack {Image(systemName:"circle.dotted").foregroundStyle(orange);Text("CAMERO").tracking(3);Spacer();Text(model.state).font(.caption)}
             if model.paired {
-                Preview(session:model.capture.session).aspectRatio(16.0/9.0,contentMode:.fit).clipShape(RoundedRectangle(cornerRadius:20))
+                Preview(session:model.capture.session).aspectRatio(landscape ? 16.0/9.0 : 9.0/16.0,contentMode:.fit).frame(height:max(110,height*(landscape ? 0.57 : 0.30))).clipShape(RoundedRectangle(cornerRadius:20))
                 Text(model.detail).font(.caption).foregroundStyle(.secondary)
                 if model.mode != .usb { TimelineView(.periodic(from:.now,by:3)){ _ in Text(wifiAddress()).monospacedDigit() } }
                 LazyVGrid(columns:[GridItem(.adaptive(minimum:120))]){pill("Затемнити"){model.dark=true};pill("Зупинити",true){model.stop()}}
@@ -172,10 +172,14 @@ struct Home: View {
         GeometryReader { g in
             ZStack {
                 Color(white:23/255).ignoresSafeArea()
+                let landscape = g.size.width > g.size.height
+                let layout = landscape ? AnyLayout(HStackLayout(spacing:14)) : AnyLayout(VStackLayout(spacing:12))
+                layout {
+                    ScrollView { camera(landscape,height:g.size.height).frame(maxWidth:.infinity) }
+                        .frame(maxWidth:.infinity,maxHeight:.infinity)
+                    ScrollView { controls }.frame(maxWidth:.infinity,maxHeight:.infinity)
+                }.padding(10).opacity(model.dark ? 0 : 1).allowsHitTesting(!model.dark)
                 if model.dark {pill("Показати керування"){model.dark=false}}
-                else if g.size.width>g.size.height {
-                    HStack {ScrollView{camera}.frame(maxWidth:.infinity);ScrollView{controls}.frame(maxWidth:.infinity)}.padding(10).transition(.opacity)
-                } else {ScrollView{VStack(spacing:22){camera;controls}.padding()}}
             }.animation(.easeInOut(duration:0.22),value:g.size.width>g.size.height)
         }
         .animation(.easeInOut(duration:0.22),value:phase)
@@ -202,7 +206,8 @@ final class PreviewView: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         guard let c = (layer as? AVCaptureVideoPreviewLayer)?.connection, let o = window?.windowScene?.interfaceOrientation else {return}
-        let angle:CGFloat = o == .landscapeRight ? 0 : o == .landscapeLeft ? 180 : 90
+        let front = c.inputPorts.first?.sourceDevicePosition == .front
+        let angle:CGFloat = o == .landscapeRight ? (front ? 180 : 0) : o == .landscapeLeft ? (front ? 0 : 180) : o == .portraitUpsideDown ? 270 : 90
         if c.isVideoRotationAngleSupported(angle) && c.videoRotationAngle != angle { c.videoRotationAngle = angle }
     }
     override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
