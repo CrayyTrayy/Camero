@@ -1,11 +1,29 @@
 import Foundation
+import Darwin
 import Network
 import CryptoKit
 
-struct Pairing: Codable {
-    let v: Int
-    let hosts: [String]
-    let secret: Data
+enum LinkMode: String, CaseIterable {
+    case auto = "Авто"
+    case usb = "USB"
+    case wifi = "Wi-Fi"
+}
+
+func wifiAddress() -> String {
+    var list: UnsafeMutablePointer<ifaddrs>?
+    guard getifaddrs(&list) == 0 else { return "" }
+    defer { freeifaddrs(list) }
+    var item = list
+    while let p = item {
+        defer { item = p.pointee.ifa_next }
+        guard String(cString:p.pointee.ifa_name) == "en0",
+              let a = p.pointee.ifa_addr, a.pointee.sa_family == UInt8(AF_INET) else { continue }
+        var name = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+        if getnameinfo(a, socklen_t(a.pointee.sa_len), &name, socklen_t(NI_MAXHOST), nil, 0, NI_NUMERICHOST) == 0 {
+            return String(cString: name)
+        }
+    }
+    return ""
 }
 
 extension Data {
@@ -20,11 +38,10 @@ final class Transport {
     var onStatus: (String) -> Void = { _ in }
     var onControl: (Data) -> Void = { _ in }
     var onConnected: (Bool) -> Void = { _ in }
-    private var listener: NWListener?
-    private var pairing: Pairing?
+    private var listeners: [Bool:NWListener] = [:]
+    private var mode: LinkMode?
     private var peers: [Peer] = []
     private var current: Peer?
-    private var hostIndex = 0
     private var trustedPC: Data?
     private weak var waiting: Peer?
     var showCode: (String) -> Void = { _ in }
@@ -37,62 +54,74 @@ final class Transport {
             else { peer.close() }
         }
     }
-    private var retry: DispatchWorkItem?
     private let capacity = DispatchSemaphore(value: 6)
-
-    func start(_ pair: Pairing) {
+    func start(_ mode: LinkMode) {
         queue.async {
             self.reset()
-            self.pairing = pair
-            self.onStatus("Пошук ПК…")
-            do {
-                let listener = try NWListener(using: .tcp, on: 18765)
-                self.listener = listener
-                listener.newConnectionHandler = { [weak self] c in
-                    guard let self, self.peers.count < 5 else { c.cancel(); return }
-                    self.begin(c, usb: true)
-                }
-                listener.stateUpdateHandler = { [weak self] state in
-                    if case .failed(let error) = state { self?.onStatus("USB: "+error.localizedDescription) }
-                }
-                listener.start(queue: self.queue)
-            } catch { self.onStatus(error.localizedDescription) }
-            self.connectWifi()
+            self.mode = mode
+            self.onStatus("Пошук ПК · " + mode.rawValue)
+            if mode != .wifi { self.listen(usb: true) }
+            if mode != .usb { self.listen(usb: false) }
         }
+    }
+    private func listen(usb: Bool) {
+        guard mode != nil, listeners[usb] == nil else { return }
+        do {
+            let tcp = NWProtocolTCP.Options()
+            tcp.noDelay = true
+            let params = NWParameters(tls: nil, tcp: tcp)
+            params.allowLocalEndpointReuse = true
+            if !usb { params.requiredInterfaceType = .wifi }
+            let listener = try NWListener(using: params, on: usb ? 18765 : 18766)
+            listeners[usb] = listener
+            if !usb { listener.service = NWListener.Service(name: "Camero iPhone", type: "_camero4._tcp") }
+            listener.newConnectionHandler = { [weak self, weak listener] c in
+                guard let self, let listener, self.listeners[usb] === listener,
+                      self.peers.count < 5 else { c.cancel(); return }
+                if usb {
+                    guard case .hostPort(let host, _) = c.endpoint else { c.cancel(); return }
+                    let address = String(describing:host).split(separator:"%").first.map(String.init) ?? ""
+                    guard ["127.0.0.1","::1","::ffff:127.0.0.1"].contains(address) else { c.cancel(); return }
+                }
+                if self.current != nil && (!usb || self.current?.usb == true) { c.cancel(); return }
+                self.begin(c, usb: usb)
+            }
+            listener.stateUpdateHandler = { [weak self, weak listener] state in
+                guard let self, let listener, self.listeners[usb] === listener else { return }
+                if case .failed(let error) = state {
+                    if self.current == nil { self.onStatus((usb ? "USB · " : "Wi-Fi · ") + error.localizedDescription) }
+                    self.listeners[usb] = nil
+                    listener.cancel()
+                    self.queue.asyncAfter(deadline: .now()+3) { [weak self] in
+                        guard let self, let mode = self.mode, mode == .auto || mode == (usb ? .usb : .wifi) else { return }
+                        self.listen(usb:usb)
+                    }
+                }
+            }
+            listener.start(queue:queue)
+        } catch { onStatus(error.localizedDescription) }
     }
     func stop() { queue.async { self.reset() } }
     private func reset() {
-        pairing = nil
+        mode = nil
         trustedPC = nil
         waiting = nil
         showCode("")
-        retry?.cancel()
-        listener?.cancel()
-        listener = nil
+        listeners.values.forEach { $0.cancel() }
+        listeners.removeAll()
         let old = peers
         peers = []
         current = nil
         old.forEach { $0.close() }
         onConnected(false)
     }
-    private func connectWifi() {
-        guard let pair = pairing, current == nil, !pair.hosts.isEmpty,
-              !peers.contains(where: { !$0.usb }) else { return }
-        let host = pair.hosts[hostIndex % pair.hosts.count]
-        hostIndex += 1
-        let opts = NWProtocolTCP.Options()
-        opts.noDelay = true
-        let params = NWParameters(tls: nil, tcp: opts)
-        params.prohibitedInterfaceTypes = [.cellular]
-        begin(NWConnection(host: NWEndpoint.Host(host), port: 18764, using: params), usb: false)
-    }
     private func begin(_ conn: NWConnection, usb: Bool) {
-        guard let pair = pairing else { conn.cancel(); return }
-        let peer = Peer(conn, usb: usb, key: pair.secret, queue: queue)
+        let peer = Peer(conn, usb: usb, queue: queue)
         peers.append(peer)
         peer.ask = { [weak self, weak peer] code in
             guard let self, let peer else { return }
             if self.trustedPC == peer.pc { peer.approve(); return }
+            if usb && self.waiting?.usb == false { self.waiting?.close() }
             guard self.waiting == nil && self.current == nil else { peer.close(); return }
             self.waiting = peer
             self.showCode(code)
@@ -119,12 +148,6 @@ final class Transport {
                 self.onConnected(false)
                 self.onStatus("Відновлюємо зв’язок…")
             }
-            if self.current == nil && self.pairing != nil {
-                self.retry?.cancel()
-                let job = DispatchWorkItem { [weak self] in self?.connectWifi() }
-                self.retry = job
-                self.queue.asyncAfter(deadline: .now() + 1, execute: job)
-            }
         }
         peer.start()
     }
@@ -144,7 +167,6 @@ private final class Peer {
     var pc: Data?
     var ask: (String) -> Void = { _ in }
     private var checking = false
-    private let cable: Bool
     let queue: DispatchQueue
     var onOpen: () -> Void = {}
     var onClose: () -> Void = {}
@@ -157,9 +179,8 @@ private final class Peer {
     private var received: UInt64 = 0
     private var pending = 0
     private var last = DispatchTime.now()
-    init(_ c: NWConnection, usb: Bool, key: Data, queue: DispatchQueue) {
-        cable = usb && key.isEmpty
-        conn = c; self.usb = usb; self.key = key.isEmpty ? SymmetricKey(size: .bits256) : SymmetricKey(data: key); self.queue = queue
+    init(_ c: NWConnection, usb: Bool, queue: DispatchQueue) {
+        conn = c; self.usb = usb; self.key = SymmetricKey(size: .bits256); self.queue = queue
     }
     func start() {
         conn.stateUpdateHandler = { [weak self] state in
@@ -194,7 +215,6 @@ private final class Peer {
         }
     }
     private func handshake() {
-        guard cable else { beginCrypto(); return }
         read(69) { [weak self] hello in
             guard let self, hello.prefix(4) == Data("CMU2".utf8) else { self?.close(); return }
             do {
@@ -258,11 +278,11 @@ private final class Peer {
                     if !self.authenticated {
                         guard body == Data([10]) else { self.close(); return }
                         self.checking = true
-                        if self.cable {
+                        do {
                             let mac = HMAC<SHA256>.authenticationCode(for: Data("Camero2-match".utf8), using: self.key)
                             let value = mac.prefix(4).reduce(UInt32(0)) { ($0 << 8) | UInt32($1) }
                             self.ask(String(format: "%06u", value % 1000000))
-                        } else { self.approve() }
+                        }
                         return
                     } else if body.first == 5 { self.send(body) }
                     else if body.first == 4 { self.onControl(Data(body.dropFirst())) }
@@ -291,3 +311,4 @@ private final class Peer {
         } catch { close() }
     }
 }
+

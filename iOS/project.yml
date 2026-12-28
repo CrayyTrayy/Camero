@@ -7,16 +7,21 @@ targets:
     type: application
     platform: iOS
     sources: [Camero]
+    info:
+      path: Info.plist
+      properties:
+        NSBonjourServices:
+          - "_camero4._tcp"
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: ua.camero.studio.phone
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1"
-        CURRENT_PROJECT_VERSION: 3
-        MARKETING_VERSION: "0.3.0"
+        CURRENT_PROJECT_VERSION: 4
+        MARKETING_VERSION: "0.4.0"
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: Camero
-        INFOPLIST_KEY_NSCameraUsageDescription: "Камера потрібна для сканування QR і передачі відео на ПК."
+        INFOPLIST_KEY_NSCameraUsageDescription: "Камера потрібна для передачі відео на ПК."
         INFOPLIST_KEY_NSMicrophoneUsageDescription: "Передача звуку до Camero Studio."
         INFOPLIST_KEY_NSLocalNetworkUsageDescription: "З'єднання з вашим ПК у локальній мережі."
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
@@ -27,4 +32,5 @@ schemes:
     build:
       targets:
         Camero: all
+
 
