@@ -167,10 +167,12 @@ CUnknown * Softcam::CreateInstance(
 Softcam::Softcam(LPUNKNOWN lpunk, const GUID& clsid, HRESULT *phr) :
     CSource(NAME("Camero Camera"), lpunk, clsid),
     m_frame_buffer(FrameBuffer::open()),
-    m_valid(m_frame_buffer ? true : false),
-    m_width(m_frame_buffer.width()),
-    m_height(m_frame_buffer.height()),
-    m_framerate(m_frame_buffer.framerate()),m_nv12(m_frame_buffer.nv12())
+    // Clients can enumerate capture formats before Studio starts publishing.
+    m_valid(true),
+    m_width(m_frame_buffer ? m_frame_buffer.width() : 1920),
+    m_height(m_frame_buffer ? m_frame_buffer.height() : 1080),
+    m_framerate(m_frame_buffer ? m_frame_buffer.framerate() : 60.f),
+    m_nv12(m_frame_buffer ? m_frame_buffer.nv12() : true)
 {
     // This code is okay though it may look strange as the return value is ignored.
     // Calling the SoftcamStream constructor results in calling the CBaseOutputPin
@@ -449,7 +451,12 @@ HRESULT SoftcamStream::FillBuffer(IMediaSample *pms)
             Timer::sleep(0.100f);
 
             const std::size_t size = calcDIBSize(m_width, m_height,getParent()->nv12());
-            std::memcpy(pData, m_screenshot.get(), size);
+            if (m_screenshot) std::memcpy(pData, m_screenshot.get(), size);
+            else {
+                const size_t y = size_t(m_width) * m_height;
+                std::memset(pData, 16, y);
+                std::memset(pData + y, 128, size - y);
+            }
         }
 
         CAutoLock lock(&m_critsec);
