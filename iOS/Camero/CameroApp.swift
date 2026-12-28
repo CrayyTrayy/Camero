@@ -17,7 +17,21 @@ final class Model: ObservableObject {
     @Published var mode: LinkMode = .auto
     @Published var code = ""
     @Published var paired = false
-    @Published var dark = false
+    @Published private(set) var dark = false
+    private var brightnessBeforeLock: CGFloat?
+    func lockControls() {
+        guard paired, !dark, code.isEmpty, UIApplication.shared.applicationState == .active else { return }
+        brightnessBeforeLock = UIScreen.main.brightness
+        dark = true
+        UIApplication.shared.isIdleTimerDisabled = true
+        UIScreen.main.brightness = 0
+    }
+    func unlockControls() {
+        guard let original = brightnessBeforeLock else { return }
+        brightnessBeforeLock = nil
+        UIScreen.main.brightness = original
+        dark = false
+    }
     @Published var settings = (try? JSONDecoder().decode(Settings.self,from: UserDefaults.standard.data(forKey:"settings") ?? Data())) ?? Settings()
     @Published var actual:[String:Double] = [:]
     func sync(_ send:Bool = true) {
@@ -29,7 +43,7 @@ final class Model: ObservableObject {
         capture = Capture(link: link)
         capture.received = { [weak self] value in DispatchQueue.main.async { self?.settings = value; self?.sync(false) } }
         capture.telemetry = { [weak self] values in DispatchQueue.main.async { self?.actual = values } }
-        link.showCode = { [weak self] code in DispatchQueue.main.async { self?.code = code } }
+        link.showCode = { [weak self] code in DispatchQueue.main.async { if !code.isEmpty { self?.unlockControls() }; self?.code = code } }
         link.onStatus = { [weak self] text in DispatchQueue.main.async { self?.state = text } }
         capture.status = { [weak self] text in DispatchQueue.main.async { self?.detail = text } }
     }
@@ -48,13 +62,13 @@ final class Model: ObservableObject {
         }
     }
     func pause() {
+        unlockControls()
         link.stop()
         UIApplication.shared.isIdleTimerDisabled = false
     }
     func stop() {
         paired = false
         actual = [:]
-        dark = false
         pause()
         detail = ""
         state = "Передачу зупинено"
@@ -75,6 +89,8 @@ struct Home: View {
     @StateObject private var model = Model()
     @Environment(\.scenePhase) private var phase
     @State private var suspended = false
+    @State private var confirmLock = false
+    @FocusState private var editing: Bool
     @State private var selected = 0
     @State private var entry = ""
     @State private var slot = 1
@@ -89,7 +105,7 @@ struct Home: View {
                 Preview(session:model.capture.session).aspectRatio(landscape ? 16.0/9.0 : 9.0/16.0,contentMode:.fit).frame(height:max(110,height*(landscape ? 0.57 : 0.30))).clipShape(RoundedRectangle(cornerRadius:20))
                 Text(model.detail).font(.caption).foregroundStyle(.secondary)
                 if model.mode != .usb { TimelineView(.periodic(from:.now,by:3)){ _ in Text(wifiAddress()).monospacedDigit() } }
-                LazyVGrid(columns:[GridItem(.adaptive(minimum:120))]){pill("Затемнити"){model.dark=true};pill("Зупинити",true){model.stop()}}
+                LazyVGrid(columns:[GridItem(.adaptive(minimum:120))]){pill("Блокування"){editing=false;confirmLock=true};pill("Зупинити",true){model.stop()}}
             } else {
                 VStack(spacing:18){
                     Image(systemName:"camera.aperture").font(.system(size:58)).foregroundStyle(orange)
@@ -136,7 +152,7 @@ struct Home: View {
                     })
                 }.frame(height:23)
                 HStack{
-                    TextField("Вручну · "+String(format:"%.2f",value),text:$entry).keyboardType(.numbersAndPunctuation).padding(10).background(.black).cornerRadius(12)
+                    TextField("Вручну · "+String(format:"%.2f",value),text:$entry).focused($editing).keyboardType(.numbersAndPunctuation).padding(10).background(.black).cornerRadius(12)
                     pill("Задати"){if let x=Double(entry.replacingOccurrences(of:",",with:".")),x.isFinite{manual(x);entry=""}}
                 }
                 Text(blocked ? "EV недоступна при фіксованих ISO та витримці" : s.6).font(.caption)
@@ -178,11 +194,28 @@ struct Home: View {
                     ScrollView { camera(landscape,height:g.size.height).frame(maxWidth:.infinity) }
                         .frame(maxWidth:.infinity,maxHeight:.infinity)
                     ScrollView { controls }.frame(maxWidth:.infinity,maxHeight:.infinity)
-                }.padding(10).opacity(model.dark ? 0 : 1).allowsHitTesting(!model.dark)
-                if model.dark {pill("Показати керування"){model.dark=false}}
+                }.padding(10).opacity(model.dark ? 0 : 1).allowsHitTesting(!model.dark).accessibilityHidden(model.dark)
+                if model.dark {
+                    Color.black.ignoresSafeArea()
+                        .contentShape(Rectangle())
+                        .onTapGesture(count:2) { model.unlockControls() }
+                        .accessibilityElement(children:.ignore)
+                        .accessibilityLabel("Розблокувати Camero")
+                        .accessibilityAddTraits(.isButton)
+                        .accessibilityAction { model.unlockControls() }
+                }
             }.animation(.easeInOut(duration:0.22),value:g.size.width>g.size.height)
         }
         .animation(.easeInOut(duration:0.22),value:phase)
+        .statusBarHidden(model.dark)
+        .persistentSystemOverlays(model.dark ? .hidden : .automatic)
+        .onDisappear { model.unlockControls() }
+        .alert("Блокування екрана Camero", isPresented:$confirmLock) {
+            Button("Заблокувати") { model.lockControls() }
+            Button("Скасувати", role:.cancel) {}
+        } message: {
+            Text("Екран стане чорним, яскравість знизиться до мінімуму. Передача триватиме. Двічі торкніться екрана, щоб повернути керування. Залиште Camero відкритою. Бічна кнопка блокує iPhone та перериває відео.")
+        }
         .alert("Код ПК: " + model.code, isPresented: Binding(get: { !model.code.isEmpty }, set: { if !$0 { model.code = "" } })) {
             Button("Коди однакові") { model.link.confirm(true) }
             Button("Відхилити",role: .cancel) { model.link.confirm(false) }
@@ -192,10 +225,12 @@ struct Home: View {
                 model.stop()
                 model.state = "Передачу зупинено через перегрів. Дайте телефону охолонути."
             } else if ProcessInfo.processInfo.thermalState == .serious && model.paired {
+                model.unlockControls()
                 model.detail = "Телефон нагрівається. Зменште роздільність або FPS на ПК."
             }
         }
         .onChange(of: phase) { _, phase in
+            if phase != .active { model.unlockControls() }
             if phase == .background { suspended = true;model.pause() }
             else if phase == .active && suspended { suspended = false;model.resume() }
         }
