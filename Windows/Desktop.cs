@@ -6,10 +6,14 @@ using NAudio.Wave;
 
 sealed class Desktop:Form
 {
-    readonly Link link=new(){CableOnly=true};
-    readonly CancellationTokenSource stop=new();
+    readonly Link link=new();
+    CancellationTokenSource stop=new();
+    Task connections=Task.CompletedTask;
+    readonly ComboBox route=Selector("Авто · спочатку USB","Тільки USB","Тільки Wi-Fi");
+    readonly TextBox ip=new(){Width=248,PlaceholderText="Автопошук або IPv4 iPhone",BackColor=Color.FromArgb(42,51,67),ForeColor=Color.White,BorderStyle=BorderStyle.FixedSingle};
+    readonly Button reconnect=new(){Text="Повторити пошук",Width=248,Height=34,FlatStyle=FlatStyle.Flat};
     readonly PictureBox preview=new(){Dock=DockStyle.Fill,SizeMode=PictureBoxSizeMode.Zoom,BackColor=Color.FromArgb(9,13,18)};
-    readonly Label status=new(){Dock=DockStyle.Top,Height=80,Font=new Font("Segoe UI",14,FontStyle.Bold),ForeColor=Color.Aquamarine};
+    readonly Label status=new(){Dock=DockStyle.Top,Height=100,Font=new Font("Segoe UI",14,FontStyle.Bold),ForeColor=Color.Aquamarine};
     readonly Label details=new(){Dock=DockStyle.Bottom,Height=100,Padding=new Padding(0,10,0,0)};
     readonly FlowLayoutPanel tools=new(){Dock=DockStyle.Right,Width=296,AutoScroll=true,FlowDirection=FlowDirection.TopDown,WrapContents=false,Padding=new Padding(16,0,0,0)};
     readonly ComboBox mode=Selector("1080p · 60","1080p · 30","720p · 60","720p · 30","4K · 60","4K · 30");
@@ -61,10 +65,12 @@ sealed class Desktop:Form
             mode.SelectedIndex=4;height=2160;width=3840;
         }
 #endif
-        Text="Camero Studio · USB";Font=new Font("Segoe UI",10);BackColor=Color.FromArgb(21,26,34);ForeColor=Color.White;
+        Text="Camero Studio 0.4";Font=new Font("Segoe UI",10);BackColor=Color.FromArgb(21,26,34);ForeColor=Color.White;
         Padding=new Padding(24);MinimumSize=new Size(860,640);ClientSize=new Size(1150,810);
         StartPosition=FormStartPosition.CenterScreen;
         Controls.Add(preview);Controls.Add(status);Controls.Add(details);Controls.Add(tools);
+        Title("Підключення");tools.Controls.Add(route);tools.Controls.Add(ip);tools.Controls.Add(reconnect);
+        start.Margin=new Padding(3,14,3,4);
         tools.Controls.Add(start);
         Title("Формат виходу");tools.Controls.Add(format);
         Title("Роздільність і FPS");tools.Controls.Add(mode);
@@ -91,8 +97,28 @@ sealed class Desktop:Form
         start.Click+=(_,_)=>{if(camera==0){Apply();EnableCamera();}else DisableCamera();};
         link.Audio=ReceiveAudio;
         tick.Tick+=(_,_)=>UpdateStatus();tick.Start();
-        Shown+=(_,_)=>{Restart();_=Task.Run(()=>link.USB(stop.Token));};
+        route.SelectedIndexChanged+=(_,_)=>Connect();
+        reconnect.Click+=(_,_)=>Connect();
+        ip.KeyDown+=(_,e)=>{if(e.KeyCode==Keys.Enter){e.SuppressKeyPress=true;Connect();}};
+        Shown+=(_,_)=>{Restart();Connect();};
         FormClosing+=(_,_)=>{tick.Stop();stop.Cancel();listen=false;StopAudio();DisableCamera();ClearPreview();};
+    }
+    void Connect(){
+        int selected=route.SelectedIndex;
+        ip.Enabled=selected!=1;
+        string address=ip.Enabled?ip.Text.Trim():"";
+#if CABLE_LAB
+        string? test=Environment.GetEnvironmentVariable("CAMERO_LAB_MODE");
+        if(test=="wifi"||test=="auto"||test=="manual"){address=test=="manual"?"127.0.0.1":"";selected=test=="auto"?0:2;}
+        else selected=1;
+#endif
+        var previous=stop;previous.Cancel();
+        stop=new CancellationTokenSource();
+        var ct=stop.Token;var running=connections;
+        connections=Task.Run(async()=>{
+            try{await running;}catch(Exception e){issue=e.Message;}finally{previous.Dispose();}
+            if(!ct.IsCancellationRequested)await link.Run(selected,address,ct);
+        });
     }
     void Apply(){
         numbers["shutter"].Enabled=numbers["iso"].Value>0;
@@ -125,16 +151,16 @@ sealed class Desktop:Form
     }
     void UpdateStatus(){
         using var doc=JsonDocument.Parse(link.Status);var s=doc.RootElement;
-        var connected=s.GetProperty("link").GetString()=="USB";
+        var kind=s.GetProperty("link").GetString();var connected=!string.IsNullOrEmpty(kind);
         string code=link.Match;
 #if CABLE_LAB
-        Console.WriteLine(JsonSerializer.Serialize(new{code,frames=link.Delivered,engine=link.Engine,error=issue+link.DecoderError}));
+        Console.WriteLine(JsonSerializer.Serialize(new{code,kind,frames=link.Delivered,engine=link.Engine,error=issue+link.DecoderError}));
 #endif
-        status.Text=code!=""?"Підтвердьте на iPhone код    "+code:connected?"●  Camero   /   iPhone · USB":"Camero   /   очікування USB\n"+s.GetProperty("mux").GetString();
+        status.Text=code!=""?"Підтвердьте на iPhone код    "+code:connected?"●  iPhone · "+kind+(kind=="Wi-Fi"?"  "+link.Address:""):"Camero   /   пошук iPhone\n"+s.GetProperty("mux").GetString()+"  "+link.Network;
         long now=Environment.TickCount64;int n=link.Delivered;
         if(now-last>=1000){rate=((n-old)*1000.0/(now-last)).ToString("F1");old=n;last=now;}
         int ms=s.GetProperty("rtt").GetInt32();
-        details.Text=(connected?$"{width} × {height}  ·  {rate} FPS  ·  {link.Engine}  ·  RTT {(ms<0?"—":ms+" мс")}\n{link.Report}":"Підключіть кабель, підтвердьте довіру до ПК та натисніть «Підключити через USB» у Camero на iPhone.")+"\n"+issue+" "+link.DecoderError;
+        details.Text=(connected?$"{width} × {height}  ·  {rate} FPS  ·  {link.Engine}  ·  RTT {(ms<0?"—":ms+" мс")}\n{link.Report}":"На iPhone відкрийте Camero та натисніть «Підключити».\nДля Wi-Fi можна ввести адресу iPhone і натиснути «Повторити пошук».")+"\n"+issue+" "+link.DecoderError;
         if(!connected||!visible){ClearPreview();return;}
         var image=Interlocked.Exchange(ref pending,null);
         if(image!=null){var previous=preview.Image;preview.Image=image;previous?.Dispose();}
@@ -170,3 +196,4 @@ sealed class Desktop:Form
         }
     }
 }
+

@@ -90,32 +90,50 @@ sealed class Link
     readonly ECDiffieHellman identity=ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
     public volatile string Match="",Report="";
     public Action<byte[]>? Audio;
-    public bool CableOnly;
-    public readonly byte[] Secret=RandomNumberGenerator.GetBytes(32);
+    public volatile string Network="";
+    public volatile string Address="";
+    TcpClient? matching;
     readonly object gate=new();
-    readonly SemaphoreSlim slots=new(5);
     volatile TcpClient? active;
     volatile bool usb;
     volatile string mux="Пошук USB…";
     volatile int rtt=-1;
     volatile byte[]? settings;
-    public Channel<byte[]>? Viewer,DirectFrames;
+    public Channel<byte[]>? DirectFrames;
     public int Delivered;
     public volatile string DecoderError="",Engine="";
     public string Status=>JsonSerializer.Serialize(new{link=active==null?"":usb?"USB":"Wi-Fi",mux,rtt,engine=Engine,frames=Delivered,error=DecoderError});
     public void Control(byte[] data){if(data.Length<=4096)settings=[4,..data];}
-    public async Task Wifi(IPAddress ip,CancellationToken ct)
-    {
-        var listener=new TcpListener(ip,18764);
-        try{
-            listener.Start(5);
-            while(!ct.IsCancellationRequested){
-                var c=await listener.AcceptTcpClientAsync(ct);
-                if(!slots.Wait(0)){c.Dispose();continue;}
-                _=Session(c,false,ct).ContinueWith(_=>slots.Release(),TaskScheduler.Default);
-            }
-        }catch(SocketException e){Console.WriteLine($"Wi-Fi {ip}: {e.Message}");}
-        finally{listener.Stop();}
+    public async Task Run(int mode,string address,CancellationToken ct){
+        mux=mode==2?"":"Пошук USB…";
+        Network=mode==1?"":"Пошук Wi-Fi…";
+        var cable=mode==2?Task.CompletedTask:USB(ct);
+        var lan=mode==1?Task.CompletedTask:Wifi(address,mode==0,ct);
+        try{await Task.WhenAll(cable,lan);}catch(OperationCanceledException) when(ct.IsCancellationRequested){}
+    }
+    async Task Wifi(string address,bool auto,CancellationToken ct){
+        if(auto)await Task.Delay(1200,ct);
+        int cursor=0;
+        while(!ct.IsCancellationRequested){
+            try{
+                if(active==null&&matching==null){
+                    var ips=await Discovery.Find(address,ct);
+                    Network=ips.Length==0?(address.Length>0?"Перевірте локальну IP-адресу":"Пошук Wi-Fi · Bonjour"):"Wi-Fi · "+string.Join(", ",ips.Select(a=>a.ToString()));
+                    for(int i=0;i<ips.Length&&active==null&&matching==null;i++){
+                        var ip=ips[(cursor++ & int.MaxValue)%ips.Length];
+                        using var client=new TcpClient();
+                        try{
+                            using var open=CancellationTokenSource.CreateLinkedTokenSource(ct);open.CancelAfter(1600);
+                            await client.ConnectAsync(ip,18766,open.Token);
+                            if(active==null&&matching==null)await Session(client,false,ct);
+                        }catch(Exception e) when(e is SocketException or IOException or OperationCanceledException){
+                            if(address.Length>0)Network="Немає відповіді · "+address;
+                        }
+                    }
+                }
+            }catch(Exception ex) when(!ct.IsCancellationRequested){Network="Wi-Fi · "+ex.Message;}
+            await Task.Delay(1100,ct);
+        }
     }
     async Task<byte[]> Pair(Stream net,CancellationToken ct)
     {
@@ -162,14 +180,21 @@ sealed class Link
         using(c)try{
             c.NoDelay=true;
             using var auth=CancellationTokenSource.CreateLinkedTokenSource(ct);auth.CancelAfter(4000);
-            bool pairing=wired&&CableOnly;
-            var master=pairing?await Pair(c.GetStream(),auth.Token):Secret;
-            if(pairing)auth.CancelAfter(45000);
+            lock(gate){
+                if(shutdown.IsCancellationRequested||active!=null&&(!wired||usb))return;
+                if(matching!=null)return;
+                matching=c;
+            }
+            using var stop=shutdown.Register(c.Close);
+            var master=await Pair(c.GetStream(),auth.Token);
+            auth.CancelAfter(45000);
             using var wire=new Wire(c.GetStream(),master);
             await wire.Handshake(auth.Token);
-            if(pairing)Match="";
+
             lock(gate){
-                if(active!=null&&(!wired||usb))return;
+                if(matching==c){Match="";matching=null;}
+                if(shutdown.IsCancellationRequested||active!=null&&(!wired||usb))return;
+                Address=wired?"USB":((IPEndPoint)c.Client.RemoteEndPoint!).Address.ToString();
                 active?.Close();active=c;usb=wired;rtt=-1;
             }
             var outgoing=Task.Run(async()=>{
@@ -193,14 +218,17 @@ sealed class Link
                         if(data[0]==6)Report=Encoding.UTF8.GetString(data,1,Math.Min(data.Length-1,512));
                         if(data[0]==3)Audio?.Invoke(data);
                         if(data[0] is 1 or 2)DirectFrames?.Writer.TryWrite(data);
-                        Viewer?.Writer.TryWrite(data);
                     }
                 }
             }finally{lifetime.Cancel();try{await outgoing;}catch{}}
-        }catch(Exception e) when(e is IOException or CryptographicException or SocketException or OperationCanceledException or ObjectDisposedException or InvalidDataException){}
-        finally{if(wired)Match="";lock(gate){if(active==c){active=null;usb=false;rtt=-1;}}}
+        }catch(Exception e) when(e is IOException or CryptographicException or SocketException or OperationCanceledException or ObjectDisposedException or InvalidDataException or ArgumentException){}
+        finally{lock(gate){
+            if(matching==c){Match="";matching=null;}
+            if(active==c){active=null;usb=false;rtt=-1;Report="";Address="";}
+        }}
     }
 }
+
 
 
 

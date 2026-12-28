@@ -1,7 +1,7 @@
 [Setup]
 AppId=CameroStudioDesktop
 AppName=Camero Studio
-AppVersion=0.3.0
+AppVersion=0.4.0
 DefaultDirName={autopf}\Camero
 DefaultGroupName=Camero Studio
 OutputDir=..\release
@@ -29,8 +29,10 @@ Source: "..\Native\CameroCamera.dll"; DestDir: "{app}"; Flags: ignoreversion reg
 Source: "..\Native\*LICENSE*"; DestDir: "{app}\Licenses"; Flags: ignoreversion
 Source: "..\README-UA.md"; DestDir: "{app}"; Flags: ignoreversion
 
+[InstallDelete]
+Type: files; Name: "{group}\Camero Wi-Fi.lnk"
+
 [Icons]
-Name: "{group}\Camero Wi-Fi"; Filename: "{app}\Camero.exe"; Parameters: "--web"; WorkingDir: "{app}"
 Name: "{group}\Camero Studio"; Filename: "{app}\Camero.exe"; WorkingDir: "{app}"
 Name: "{group}\{cm:UninstallProgram,Camero Studio}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\Camero Studio"; Filename: "{app}\Camero.exe"; WorkingDir: "{app}"; Tasks: desktopicon
@@ -38,3 +40,4 @@ Name: "{autodesktop}\Camero Studio"; Filename: "{app}\Camero.exe"; WorkingDir: "
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; Flags: unchecked
 [Run]
 Filename: "{app}\Camero.exe"; Description: "{cm:LaunchProgram,Camero Studio}"; Flags: nowait postinstall skipifsilent runasoriginaluser
+
