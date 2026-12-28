@@ -2,7 +2,7 @@
 SetupIconFile=..\Windows\Camero.ico
 AppId=CameroStudioDesktop
 AppName=Camero Studio
-AppVersion=1.0.3
+AppVersion=1.0.4
 DefaultDirName={autopf}\Camero
 DefaultGroupName=Camero Studio
 OutputDir=..\release

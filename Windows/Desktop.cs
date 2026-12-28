@@ -26,7 +26,9 @@ sealed class StudioViewModel:IDisposable {
  public bool Fast=true,Enabled=true;
  public string Address="",issue="";
  public volatile byte[]? Frame,Drawing;
- public volatile bool listen,show=true;
+ public bool listen=>Mic.Listen;
+ public volatile bool show=true;
+ public readonly Microphone Mic;
  public bool Recording=>record!=null;
  public Action? Refresh;
  Direct? output; nint camera;
@@ -40,16 +42,16 @@ sealed class StudioViewModel:IDisposable {
         return outHeight==S.height&&outFps==S.fps&&outFast==Fast?"":$"Формат відкритої камери: {outHeight}p · {outFps} · {(outFast?"NV12":"RGB24")}. Для нового формату закрийте джерело й перезапустіть вихід.";
     }
  }
- WaveOutEvent? wave;
- BufferedWaveProvider? audio;
- readonly object soundLock=new();
+
  CancellationTokenSource stop=new();
  Task connections=Task.CompletedTask;
  readonly string folder=Environment.GetCommandLineArgs().Contains("--screens")?Path.Combine(Path.GetTempPath(),"Camero-"+Guid.NewGuid()):Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Camero");
  readonly Microsoft.UI.Dispatching.DispatcherQueue ui=Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
  public StudioViewModel(){
     Directory.CreateDirectory(folder);
-    link.Audio=ReceiveAudio;
+    Mic=new Microphone(folder);
+    link.Audio=b=>{if(S.mic)Mic.Receive(b);};
+    link.AudioStop=Mic.Stop;
     link.Media=Write;
     link.Remote=data=>ui.TryEnqueue(()=>{
         try{var next=JsonSerializer.Deserialize<Settings>(data);
@@ -70,6 +72,7 @@ sealed class StudioViewModel:IDisposable {
     }catch(Exception e){issue=e.Message;}
  }
  public void Apply(){
+    if(!S.mic)Mic.Stop();
     link.Control(JsonSerializer.SerializeToUtf8Bytes(S));
     try{File.WriteAllLines(Path.Combine(folder,"prefs"),[Route.ToString(),Address,Fast.ToString(),JsonSerializer.Serialize(S),show.ToString()]);}catch(Exception e){issue=e.Message;}
  }
@@ -99,8 +102,8 @@ sealed class StudioViewModel:IDisposable {
     }catch(Exception e){issue=e.Message;Enabled=false;Stop();}
  }
  void Stop(){output?.Dispose();output=null;if(camera!=0)Camera.scDeleteCamera(camera);camera=0;lastReader=-10000;Frame=null;}
- public void Dispose(){stop.Cancel();Stop();listen=false;StopAudio();EndRecord();}
- public void Listen(){listen=!listen;if(!listen)StopAudio();}
+ public void Dispose(){stop.Cancel();Stop();Mic.Dispose();EndRecord();}
+ public void Listen(){Mic.ToggleMonitor();}
  readonly object sync=new();
  FileStream? record;
  WaveFileWriter? wav;
@@ -141,21 +144,4 @@ sealed class StudioViewModel:IDisposable {
             Frame=pixels;
         }
     }
-    void StopAudio(){lock(soundLock){wave?.Dispose();wave=null;audio=null;}}
-    void ReceiveAudio(byte[] packet){
-        if(!listen||packet.Length<7||packet.Length>65541)return;
-        int sr=BinaryPrimitives.ReadInt32BigEndian(packet.AsSpan(1));if(sr<8000||sr>96000)return;
-        lock(soundLock){
-            if(!listen)return;
-            try{
-                if(audio?.WaveFormat.SampleRate!=sr){
-                    StopAudio();
-                    audio=new BufferedWaveProvider(new WaveFormat(sr,16,1)){BufferDuration=TimeSpan.FromMilliseconds(220),DiscardOnBufferOverflow=true};
-                    wave=new WaveOutEvent{DesiredLatency=75,NumberOfBuffers=3};wave.Init(audio);wave.Play();
-                }
-                audio.AddSamples(packet,5,packet.Length-5);
-            }catch(Exception e){issue=e.Message;listen=false;StopAudio();}
-        }
-    }
 }
-

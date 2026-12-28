@@ -89,6 +89,7 @@ sealed class Link
 {
     readonly ECDiffieHellman identity=ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
     public volatile string Match="",Report="";
+    public Action? AudioStop;
     public Action<byte[]>? Audio,Media,Remote;
     public volatile Dictionary<string,double> Live=new();
     public long Bytes;
@@ -237,7 +238,7 @@ sealed class Link
         }catch(Exception e) when(e is IOException or CryptographicException or SocketException or OperationCanceledException or ObjectDisposedException or InvalidDataException or ArgumentException){}
         finally{lock(gate){
             if(matching==c){Match="";matching=null;}
-            if(active==c){active=null;Live=new();usb=false;rtt=-1;Report="";Address="";}
+            if(active==c){active=null;AudioStop?.Invoke();Live=new();usb=false;rtt=-1;Report="";Address="";}
         }}
     }
 }

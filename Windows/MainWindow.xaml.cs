@@ -66,9 +66,9 @@ public sealed partial class MainWindow:Window {
         Canvas.SetLeft(dot,73+67*Math.Sin(a));Canvas.SetTop(dot,73-67*Math.Cos(a));Orbit.Children.Add(dot);
     }
     Orbit.Children.Add(new FontIcon{Glyph="\uE714",FontSize=45,Margin=new Thickness(54,54,0,0),Foreground=light});
-    string[] names=["Камера","Підключення","Профілі","Налаштування"];
-    string[] glyphs=["\uE714","\uE701","\uE8B7","\uE713"];
-    for(int i=0;i<4;i++){int j=i;var b=Icon(glyphs[i],names[i],()=>{section=j;Render();});nav.Add(b);Rail.Children.Add(b);}
+    string[] names=["Камера","Підключення","Профілі","Налаштування","Мікрофон"];
+    string[] glyphs=["\uE714","\uE701","\uE8B7","\uE713","\uE720"];
+    for(int i=0;i<names.Length;i++){int j=i;var b=Icon(glyphs[i],names[i],()=>{section=j;Render();});nav.Add(b);Rail.Children.Add(b);}
     All.Click+=(_,_)=>{vm.S.autoKeys=specs.Select(x=>x.id).ToHashSet();vm.Apply();Render();};
     vm.Refresh=Render;
     Root.SizeChanged+=(_,e)=>{
@@ -147,7 +147,7 @@ public sealed partial class MainWindow:Window {
     Cards.Children.Clear();updates.Clear();Left.Children.Clear();Right.Children.Clear();Center.Children.Clear();
     for(int i=0;i<nav.Count;i++){nav[i].Background=i==section?orange:panel;nav[i].Foreground=i==section?dark:light;}
     All.Visibility=section==0?Visibility.Visible:Visibility.Collapsed;
-    Heading.Text=new[]{"Камера","Підключення","Профілі","Налаштування"}[section];
+    Heading.Text=new[]{"Камера","Підключення","Профілі","Налаштування","Мікрофон"}[section];
     void Go(int i){section=i;Render();}
     Left.Children.Add(ButtonFor(routes[vm.Route]+"  ⌄",()=>Go(1),"Спосіб підключення"));
     Left.Children.Add(ButtonFor((vm.S.height==2160?"4K":vm.S.height+"p")+" · "+vm.S.fps,()=>Go(3),"Формат відео"));
@@ -157,7 +157,7 @@ public sealed partial class MainWindow:Window {
     record.Width=record.Height=56;Center.Children.Add(record);
     Center.Children.Add(Icon("\uE767","Слухати мікрофон",()=>{vm.Listen();Render();},vm.listen));
     Right.Children.Add(ButtonFor(vm.Enabled?"Камера увімкнена":"Увімкнути камеру",()=>{vm.Enabled=!vm.Enabled;vm.Restart();Render();},"Віртуальна камера DirectShow",vm.Enabled));
-    if(section==0){
+    if(section==4){AudioPanel();}else if(section==0){
         for(int i=0;i<7;i+=2){
             var grid=new Grid{ColumnSpacing=10};grid.ColumnDefinitions.Add(new());
             if(i<6)grid.ColumnDefinitions.Add(new());
@@ -180,8 +180,58 @@ public sealed partial class MainWindow:Window {
         Choose("Кадри за секунду",["30","60"],vm.S.fps==30?0:1,i=>{vm.S.fps=i==0?30:60;vm.Restart();});
         Choose("Вихід",["NV12","RGB24"],vm.Fast?0:1,i=>{vm.Fast=i==0;vm.Restart();});
         Choose("Попередній перегляд",["Так","Ні"],vm.show?0:1,i=>{vm.show=i==0;vm.Frame=null;vm.Apply();});
-        Cards.Children.Add(ButtonFor("Заводські налаштування",()=>{vm.S=new();vm.Route=0;vm.Fast=vm.show=true;vm.Address="";vm.Restart();vm.Connect();Render();}));
+        Cards.Children.Add(ButtonFor("Заводські налаштування",()=>{vm.Mic.Set(new());vm.S=new();vm.Route=0;vm.Fast=vm.show=true;vm.Address="";vm.Restart();vm.Connect();Render();}));
     }
+ }
+ void AudioPanel(){
+    var m=vm.Mic;var o=m.Options;
+    var panelBody=new StackPanel{Spacing=10};
+    var controls=Row();
+    controls.Children.Add(ButtonFor(vm.S.mic?"iPhone · увімк.":"iPhone · вимк.",()=>{vm.S.mic=!vm.S.mic;vm.Apply();Render();},"Передача звуку з iPhone",vm.S.mic));
+    controls.Children.Add(ButtonFor(o.Enabled?"Кабель · увімк.":"Кабель · вимк.",()=>{m.Set(m.Options with{Enabled=!m.Options.Enabled});Render();},"Надсилати звук у віртуальний мікрофон",o.Enabled));
+    panelBody.Children.Add(controls);
+    var meter=Row();meter.Spacing=4;
+    for(int i=0;i<28;i++)meter.Children.Add(new Border{Width=6,Height=18,CornerRadius=new CornerRadius(3),Background=dark});
+    panelBody.Children.Add(meter);
+    var status=Text("");panelBody.Children.Add(status);Cards.Children.Add(Card(panelBody));
+    updates.Add(()=>{
+        double db=vm.S.mic&&m.Recent?20*Math.Log10(Math.Max(0.00001,m.Peak)):-100;
+        for(int i=0;i<28;i++)((Border)meter.Children[i]).Background=db>-60+i*60/28.0?(i>=24?orange:light):dark;
+        status.Text=(db<=-96?"—":db.ToString("0")+" дБFS")+"   ·   "+(!vm.S.mic?"Мікрофон вимкнено":!m.Recent?"Немає сигналу iPhone":!m.Options.Enabled?"Кабель вимкнено":m.Status)+" "+m.MonitorStatus+" "+m.SaveError;
+    });
+    void Setting(string title,int min,int max,int value,string units,string hint,Action<int> set){
+        var col=new StackPanel{Spacing=8};
+        var label=Text("",15);col.Children.Add(label);
+        var rail=new Grid{Height=22,Background=dark,CornerRadius=new CornerRadius(11)};
+        var fill=new Border{HorizontalAlignment=HorizontalAlignment.Left,Background=orange,CornerRadius=new CornerRadius(11)};
+        rail.Children.Add(fill);col.Children.Add(rail);
+        void Paint(){label.Text=title+"   "+(value==-65?"Вимк.":value+units);fill.Width=Math.Max(0,rail.ActualWidth*(value-min)/(max-min));}
+        void Move(PointerRoutedEventArgs e){
+            int v=min+(int)Math.Round((max-min)*Math.Clamp(e.GetCurrentPoint(rail).Position.X/Math.Max(1,rail.ActualWidth),0,1));
+            if(v!=value){value=v;set(v);Paint();}
+        }
+        bool drag=false;
+        rail.SizeChanged+=(_,_)=>Paint();Paint();
+        rail.PointerPressed+=(_,e)=>{drag=true;rail.CapturePointer(e.Pointer);Move(e);e.Handled=true;};
+        rail.PointerMoved+=(_,e)=>{if(drag)Move(e);};
+        rail.PointerReleased+=(_,e)=>{drag=false;rail.ReleasePointerCapture(e.Pointer);};
+        rail.PointerCaptureLost+=(_,_)=>drag=false;
+        ToolTipService.SetToolTip(col,hint);Cards.Children.Add(Card(col));
+    }
+    Setting("Чутливість",-12,30,o.Gain," дБ","Цифрове підсилення перед шумовим порогом",v=>m.Set(m.Options with{Gain=v}));
+    Setting("Гучність виходу",0,100,o.Level," %","Рівень мікрофона в програмах і записі",v=>m.Set(m.Options with{Level=v}));
+    Setting("Шумовий поріг",-65,-15,o.Gate," дБFS","Приглушення тихих звуків. Ліворуч — вимкнено",v=>m.Set(m.Options with{Gate=v}));
+    Setting("Гучність навушників",0,100,o.Monitor," %","Лише для прослуховування",v=>m.Set(m.Options with{Monitor=v}));
+    Cards.Children.Add(ButtonFor(m.Listen?"Зупинити прослуховування":"Слухати у навушниках",()=>{vm.Listen();Render();},"Незалежно від кабелю",m.Listen));
+    Cards.Children.Add(Text("Віртуальний пристрій",17));
+    Cards.Children.Add(ButtonFor("Автовибір",()=>{m.Set(m.Options with{Target=""});Render();},"Спочатку Steam Streaming Microphone",o.Target==""));
+    try{
+        var devices=Microphone.Devices();
+        foreach(var d in devices)Cards.Children.Add(ButtonFor(d.name,()=>{m.Set(m.Options with{Target=d.id});Render();},d.name,o.Target==d.id));
+        if(devices.Count==0)Cards.Children.Add(Text("Увімкніть пару Steam Streaming Microphone або встановіть сумісний віртуальний кабель."));
+    }catch(Exception e){Cards.Children.Add(Text(e.Message));}
+    Cards.Children.Add(Text("В OBS чи Discord виберіть Microphone (Steam Streaming Microphone) або CABLE Output для VB-CABLE. Прослуховування не потрібне."));
+    Cards.Children.Add(ButtonFor("Скинути звук",()=>{m.Set(new());Render();}));
  }
  void Choose(string label,string[] items,int selected,Action<int> select){
     var c=new StackPanel{Spacing=12};c.Children.Add(Text(label,17));var row=Row();
