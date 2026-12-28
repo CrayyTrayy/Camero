@@ -1,0 +1,37 @@
+name: Android
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['Android/**','.github/workflows/android.yml']
+permissions:
+  contents: write
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Compile APK
+        run: |
+          set -o pipefail
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0' >/dev/null
+          bash Android/build.sh 2>&1 | tee "$RUNNER_TEMP/android.log"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-apk
+          path: Android/build/unsigned.apk
+      - if: always() && github.event.repository.private
+        run: |
+          echo "$GITHUB_SHA" > "$RUNNER_TEMP/result.txt"
+          tail -45 "$RUNNER_TEMP/android.log" >> "$RUNNER_TEMP/result.txt" || true
+          if test -f Android/build/unsigned.apk; then cp Android/build/unsigned.apk "$RUNNER_TEMP/"; fi
+          git switch --orphan receipt
+          cp "$RUNNER_TEMP/result.txt" .
+          git add -f result.txt
+          if test -f "$RUNNER_TEMP/unsigned.apk"; then cp "$RUNNER_TEMP/unsigned.apk" .; git add -f unsigned.apk; fi
+          git -c user.name=Camero -c user.email=camero@users.noreply.github.com commit -m 'Android compiler result'
+          git push origin HEAD:refs/heads/apk-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT
