@@ -1,6 +1,6 @@
-# Camero для Android 1.0.9
+# Camero для Android 1.0.10
 
-Тестова версія для Android 10 і новіших. Для автоматичного визначення форматів потрібна Camero Studio 1.0.9 або новіша. [Завантажити Camero.apk](https://github.com/CrayyTrayy/Camero/releases/latest/download/Camero.apk).
+Тестова версія для Android 10 і новіших. Для автоматичного визначення форматів потрібна Camero Studio 1.0.10 або новіша. [Завантажити Camero.apk](https://github.com/CrayyTrayy/Camero/releases/latest/download/Camero.apk).
 
 1. Відкрийте Camero.apk на телефоні й установіть програму. AltStore не потрібен.
 2. Запустіть Camero Studio на Windows. Після підключення виберіть об’єктив і один із доступних форматів.
