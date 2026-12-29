@@ -78,7 +78,7 @@ final class Updates {
     PackageInfo current=self();
     Matcher m=Pattern.compile("android-build:([0-9]+)").matcher(notes);
     build=m.find()?Long.parseLong(m.group(1)):0;
-    notes=notes.replaceAll("<!-- android-build:[0-9]+ -->","").trim();
+    notes=notes.replaceAll("<!-- (android|windows)-build:[0-9]+ -->","").trim();
     String[] next=tag.substring(1).split("\\."),now=current.versionName.split("\\.");
     int cmp=0;for(int i=0;i<3&&cmp==0;i++)cmp=Integer.compare(Integer.parseInt(next[i]),Integer.parseInt(now[i]));
     if(cmp<0||cmp==0&&build<=current.getLongVersionCode()){
