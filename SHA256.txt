@@ -1,0 +1,3 @@
+bde1aaaf410b22e9d64f660eca250bd58504a94f79112e9eb4da3dd6bfb1c6f6  Camero-Setup-x64.exe
+dfde1971601073173e7117301eabc6a33adfb6597e0b5a411321f99730d91c96  Camero-unsigned.ipa
+8fcaa196574f2e79c89c97543fbd41524dcb5e63cebcc4d53a65fffee205abb3  Camero.apk
