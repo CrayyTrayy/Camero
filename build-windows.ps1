@@ -44,6 +44,11 @@ if((Get-FileHash $usbArchive).Hash -ne '964A38152CA9A104CD00EC8D2F0617B89CD814F9
 tar -xf $usbArchive -C tools/aoa VS2022/MS64/dll/libusb-1.0.dll
 if($LASTEXITCODE){throw 'libusb extraction failed'}
 Copy-Item tools/aoa/VS2022/MS64/dll/libusb-1.0.dll out-winui -Force
+$msi='tools/aoa/UsbDk_1.0.22_x64.msi'
+if(!(Test-Path $msi)){
+    Invoke-WebRequest 'https://github.com/daynix/UsbDk/releases/download/v1.00-22/UsbDk_1.0.22_x64.msi' -OutFile $msi
+}
+if((Get-FileHash $msi).Hash -ne '91F6F695E1E13C656024E6D3B55620BF08D8835EF05EE0496935BA6BB62466A5'){throw 'UsbDk checksum mismatch'}
 if (!$ISCC) {
     $ISCC="$PSScriptRoot\tools\inno\tools\ISCC.exe"
     if(!(Test-Path $ISCC)){
@@ -55,4 +60,4 @@ if (!$ISCC) {
 }
 & $ISCC /Qp Installer/Camero.iss
 if($LASTEXITCODE){throw 'Setup failed'}
-Get-FileHash release/Camero-Setup-x64.exe
+Get-FileHash release/Camero-Setup-x64-UsbDk.exe

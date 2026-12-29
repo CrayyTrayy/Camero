@@ -40,11 +40,7 @@ sealed class StudioViewModel:IDisposable {
  public readonly Microphone Mic;
  public bool Recording=>record!=null;
  public Action? Refresh;
- public CameraModes Modes=>new(link.ModeBits);
- public bool ManualModes;
- public void SelectMode(){
-    Modes.Fit(S);Restart();
- }
+ static readonly CameraModes Modes=new((1 << 18) - 1); // Validate known values independently of phone capabilities.
  Direct? output; nint camera;
  public bool Mirror{get;private set;}
  public void SetMirror(bool value){
@@ -73,12 +69,6 @@ sealed class StudioViewModel:IDisposable {
     link.Audio=b=>{if(S.mic)Mic.Receive(b);};
     link.AudioStop=Mic.Stop;
     link.Media=Write;
-    link.ModesChanged=()=>ui.TryEnqueue(()=>{
-        if(closed)return;
-        ManualModes=false;
-        if(Modes.Fit(S))Restart();
-        Refresh?.Invoke();
-    });
     link.Remote=data=>ui.TryEnqueue(()=>{
         try{var next=JsonSerializer.Deserialize<Settings>(data);
          if(next==null||next.autoKeys==null||next.height is not (720 or 1080 or 2160)||next.fps is not (30 or 60))return;

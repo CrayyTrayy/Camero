@@ -111,8 +111,7 @@ sealed class Link
     public long Bytes;
     public int Received;
     public volatile int ModeBits=-1;
-    public Action? ModesChanged;
-    void SetModes(int value){ModeBits=value;ModesChanged?.Invoke();}
+    void SetModes(int value){ModeBits=value;}
     public int Latency=>rtt;
     public string Connected=>active==null?"":usb?"USB":"Wi-Fi";
     volatile string androidUsb="";
