@@ -206,10 +206,12 @@ sealed class Link
             if(!usb&&matching==null){
                 try{
                     using var cable=new AndroidUsb();
-                    androidUsb="Android USB · очікування дозволу на телефоні";
                     if(cable.Open(explicitUsb,ct)){
+                        androidUsb="Android USB · AOA відкрито, натисніть «Підключити» на телефоні";
                         await cable.Bridge((client,token)=>Session(client,true,token,usbAccessory:true),ct);
-                    }else if(!explicitUsb){
+                    }else if(explicitUsb){
+                        androidUsb="Android USB · "+cable.Status;
+                    }else{
                         androidUsb="Android USB · для першого підключення виберіть USB";
                     }
                 }catch(Exception ex) when(ex is IOException or DllNotFoundException or BadImageFormatException or EntryPointNotFoundException){

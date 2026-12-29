@@ -38,13 +38,19 @@ sealed class AndroidUsb : IDisposable
                     int product=descriptor[10]|descriptor[11]<<8;
                     bool accessory=vendor==Google&&product is 0x2d00 or 0x2d01;
                     if(pass==0?!accessory:accessory||!phoneVendors.Contains(vendor)||descriptor[4] is not (0 or 0xef or 0xff))continue;
-                    if(libusb_open(device,out nint candidate)!=0)continue;
+                    int open=libusb_open(device,out nint candidate);
+                    if(open!=0){
+                        if(accessory)throw new IOException($"Android USB · AOA виявлено, помилка відкриття {open}");
+                        continue;
+                    }
                     bool keep=false;
                     try{
-                        if(accessory&&FindEndpoints(candidate)){
+                        if(accessory){
+                            if(!CachedEndpoints(device,candidate)&&!FindEndpoints(candidate))throw new IOException("Android USB · AOA без доступної пари каналів");
                             handle=candidate;keep=true;return true;
                         }
-                        if(!accessory&&StartAccessory(candidate))return false;
+                        if(StartAccessory(candidate)){Status="перемикання в режим аксесуара";return false;}
+                        Status="немає відповіді AOA, перевірте режим USB";
                     }finally{if(!keep)libusb_close(candidate);}
                 }
             }
@@ -63,6 +69,52 @@ sealed class AndroidUsb : IDisposable
         }
         int result=libusb_control_transfer(device,0x40,53,0,0,[],0,1000);
         return result is 0 or -4;
+    }
+
+    public string Status { get; private set; }="телефон не виявлено, перевірте кабель даних";
+
+    // UsbDk can provide cached descriptors even when a fresh GET_DESCRIPTOR stalls.
+    [StructLayout(LayoutKind.Sequential)] struct Config {
+        public byte length,type; public ushort total; public byte count,value,index,attributes,power;
+        public nint interfaces,extra; public int extraLength;
+    }
+    [StructLayout(LayoutKind.Sequential)] struct Interface {
+        public nint alternatives; public int count;
+    }
+    [StructLayout(LayoutKind.Sequential)] struct Alternate {
+        public byte length,type,number,alternate,count,kind,sub,protocol,index;
+        public nint endpoints,extra; public int extraLength;
+    }
+    [StructLayout(LayoutKind.Sequential)] struct Endpoint {
+        public byte length,type,address,attributes; public ushort packet;
+        public byte interval,refresh,sync; public nint extra; public int extraLength;
+    }
+    [DllImport(Library,CallingConvention=CallingConvention.Cdecl)] static extern int libusb_get_config_descriptor(nint device,byte index,out nint config);
+    [DllImport(Library,CallingConvention=CallingConvention.Cdecl)] static extern void libusb_free_config_descriptor(nint config);
+    static T Item<T>(nint data,int index) where T:struct => Marshal.PtrToStructure<T>(data+index*Marshal.SizeOf<T>());
+    bool CachedEndpoints(nint device,nint candidate){
+        if(libusb_get_config_descriptor(device,0,out var ptr)!=0||ptr==0)return false;
+        try{
+            var cfg=Item<Config>(ptr,0);
+            for(int i=0;cfg.interfaces!=0&&i<cfg.count;i++){
+                var iface=Item<Interface>(cfg.interfaces,i);
+                for(int j=0;iface.alternatives!=0&&j<iface.count;j++){
+                    var alt=Item<Alternate>(iface.alternatives,j);
+                    if(alt.alternate!=0||alt.kind!=255||alt.sub!=255||alt.protocol!=0)continue;
+                    input=output=0;
+                    for(int e=0;alt.endpoints!=0&&e<alt.count;e++){
+                        var ep=Item<Endpoint>(alt.endpoints,e);
+                        if((ep.attributes&3)!=2)continue;
+                        if((ep.address&128)!=0)input=ep.address;else output=ep.address;
+                    }
+                    if(input==0||output==0)continue;
+                    int rc=libusb_claim_interface(candidate,alt.number);
+                    if(rc!=0)throw new IOException($"Android USB · не вдалося зайняти канал AOA ({rc})");
+                    claimed=alt.number;return true;
+                }
+            }
+            return false;
+        }finally{libusb_free_config_descriptor(ptr);}
     }
 
     bool FindEndpoints(nint device)
@@ -109,10 +161,11 @@ sealed class AndroidUsb : IDisposable
         var fromPhone=Task.Run(()=>Receive(stream,stop.Token),CancellationToken.None);
         var toPhone=Task.Run(()=>Send(stream,stop.Token),CancellationToken.None);
         var paired=session(client,stop.Token);
-        await Task.WhenAny(fromPhone,toPhone,paired);
+        var first=await Task.WhenAny(fromPhone,toPhone,paired);
         stop.Cancel();
         try{await Task.WhenAll(fromPhone,toPhone,paired);}
         catch(Exception e) when(e is OperationCanceledException or IOException or ObjectDisposedException or SocketException){}
+        if(!ct.IsCancellationRequested&&first.IsFaulted)throw new IOException("Android USB · "+first.Exception!.GetBaseException().Message);
     }
 
     void Receive(NetworkStream stream,CancellationToken ct)
