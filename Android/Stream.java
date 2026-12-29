@@ -19,8 +19,11 @@ final class Stream implements AutoCloseable {
  CameraCharacteristics chars;CameraCaptureSession.StateCallback callback;
  int width,height,fps,sensor;boolean front;String lens="";
  long busyUntil;int bitrate;byte[] config=new byte[0];long tick;int frames;boolean micRequested;volatile AudioRecord recorder;
- Stream(Main a,Wire w){
-    app=a;wire=w;manager=a.getSystemService(CameraManager.class);thread.start();handler=new Handler(thread.getLooper());
+ final Modes modes;
+ Stream(Main a,Wire w)throws Exception{
+    app=a;wire=w;manager=a.getSystemService(CameraManager.class);modes=new Modes(manager);
+    wire.send(Wire.join(new byte[]{12},Integer.toString(modes.mask).getBytes(StandardCharsets.US_ASCII)));
+    thread.start();handler=new Handler(thread.getLooper());
  }
  void recover(){
     handler.post(()->{if(!closed&&desired!=null){
@@ -45,24 +48,10 @@ final class Stream implements AutoCloseable {
  void fail(Exception e){if(!closed){release();height=0;report("Камера: "+e.getClass().getSimpleName()+" · виберіть 720p30 або 1080p30");}}
  int generation;
  void open()throws Exception{
-    int gen=generation;front=lens.equals("front");String id=null;float best=Float.MAX_VALUE;
-    for(String candidate:manager.getCameraIdList()){
-        CameraCharacteristics ch=manager.getCameraCharacteristics(candidate);
-        Integer facing=ch.get(CameraCharacteristics.LENS_FACING);
-        if(facing==null||facing!=(front?0:1))continue;
-        StreamConfigurationMap map=ch.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
-        if(map==null||map.getOutputSizes(MediaCodec.class)==null||!Arrays.asList(map.getOutputSizes(MediaCodec.class)).contains(new Size(width,height)))continue;
-        float[] lengths=ch.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS);
-        float score=lens.equals("wide")&&lengths!=null&&lengths.length>0?lengths[0]:1;
-        if(score<best){id=candidate;chars=ch;best=score;}
-    }
-    if(id==null && height>720){
-        JSONObject fallback=new JSONObject(desired.toString());
-        fallback.put("height",height==2160?1080:720).put("fps",30).put("lens","back");
-        wire.send(Wire.join(new byte[]{7},fallback.toString().getBytes(StandardCharsets.UTF_8)));
-        report("Перехід на сумісний формат");return;
-    }
-    if(id==null)throw new IllegalArgumentException();
+    int gen=generation;front=lens.equals("front");
+    if(!modes.supports(lens,height,fps))throw new IllegalArgumentException();
+    String id=modes.ids[Modes.lenses.indexOf(lens)];
+    chars=manager.getCameraCharacteristics(id);
     sensor=chars.get(CameraCharacteristics.SENSOR_ORIENTATION);
     MediaFormat format=MediaFormat.createVideoFormat("video/avc",width,height);
     bitrate=rate();format.setInteger(MediaFormat.KEY_BIT_RATE,bitrate);
