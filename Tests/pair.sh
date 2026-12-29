@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 dir=$(mktemp -d)
-cp Windows/{Link,Discovery}.cs Tests/PairCheck.cs "$dir/"
+cp Windows/{Link,Discovery,AndroidUsb}.cs Tests/PairCheck.cs "$dir/"
 javac -d "$dir" Android/Wire.java Tests/AndroidPeer.java
 cd "$dir"
 cat > Probe.csproj <<'EOF'

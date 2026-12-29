@@ -66,8 +66,7 @@ final class Stream implements AutoCloseable {
             camera=d;
             try{
                 SurfaceTexture texture=app.preview.getSurfaceTexture();if(texture==null)throw new IllegalStateException();
-                Size size=Arrays.stream(chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP).getOutputSizes(SurfaceTexture.class))
-                    .min(Comparator.comparingInt(s->Math.abs(s.getWidth()-1280)+Math.abs(s.getHeight()-720))).get();
+                Size size=Modes.previewSize(chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP),fps);
                 texture.setDefaultBufferSize(size.getWidth(),size.getHeight());view=new Surface(texture);
                 d.createCaptureSession(Arrays.asList(input,view),new CameraCaptureSession.StateCallback(){
                     public void onConfigured(CameraCaptureSession cs){

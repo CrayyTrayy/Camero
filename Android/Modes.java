@@ -38,18 +38,26 @@ final class Modes {
         StreamConfigurationMap map=ch.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
         Range<Integer>[] ranges=ch.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES);
         if(map==null||ranges==null||map.getOutputSizes(MediaCodec.class)==null||map.getOutputSizes(SurfaceTexture.class)==null)continue;
-        Size view=Arrays.stream(map.getOutputSizes(SurfaceTexture.class)).min(Comparator.comparingInt(s->Math.abs(s.getWidth()-1280)+Math.abs(s.getHeight()-720))).orElse(null);
-        if(view==null)continue;
+
+
         for(int h:heights){
             Size size=new Size(h*16/9,h);
             if(!Arrays.asList(map.getOutputSizes(MediaCodec.class)).contains(size))continue;
-            long duration=Math.max(map.getOutputMinFrameDuration(MediaCodec.class,size),map.getOutputMinFrameDuration(SurfaceTexture.class,view));
+            long duration=map.getOutputMinFrameDuration(MediaCodec.class,size);
             for(int f:new int[]{30,60}){
-                if(duration*f>1005000000L||!avc.areSizeAndRateSupported(size.getWidth(),h,f))continue;
+                if(duration*f>1005000000L||previewSize(map,f)==null||!avc.areSizeAndRateSupported(size.getWidth(),h,f))continue;
                 for(Range<Integer> r:ranges)if(r.getUpper()==f)mask|=1<<(l*6+heights.indexOf(h)*2+(f==60?1:0));
             }
         }
     }
+ }
+ static Size previewSize(StreamConfigurationMap map,int fps){
+    Size[] sizes=map.getOutputSizes(SurfaceTexture.class);
+    if(sizes==null)return null;
+    return Arrays.stream(sizes)
+        .filter(size->map.getOutputMinFrameDuration(SurfaceTexture.class,size)*fps<=1005000000L)
+        .min(Comparator.comparingInt(size->Math.abs(size.getWidth()-1280)+Math.abs(size.getHeight()-720)))
+        .orElse(null);
  }
  boolean supports(String lens,int h,int fps){
     int l=lenses.indexOf(lens),i=heights.indexOf(h);

@@ -122,7 +122,7 @@ public class Main extends Activity {
     mark=new ImageView(this);mark.setImageResource(getApplicationInfo().icon);
     frame.addView(mark,new FrameLayout.LayoutParams(dp(92),dp(92),Gravity.CENTER));
     connect.addView(frame,new LinearLayout.LayoutParams(-1,dp(166)));
-    addresses=label("На ПК виберіть Wi-Fi або Авто",14);addresses.setTextIsSelectable(true);connect.addView(addresses);
+    addresses=label("На ПК виберіть USB, Wi-Fi або Авто",14);addresses.setTextIsSelectable(true);connect.addView(addresses);
     start=button("Підключити",orange);connect.addView(start,new LinearLayout.LayoutParams(-1,dp(48)));
     stack.addView(label("К А М Е Р А",12));
     LinearLayout config=column(0xff252525);stack.addView(config);
@@ -157,7 +157,7 @@ public class Main extends Activity {
     if(dialog!=null)dialog.cancel();
     if(ad!=null)try{nsd.unregisterService(ad);}catch(Exception ignored){}
     ad=null;preview.setAlpha(0);start.setText("Підключити");state.setText("Готово до підключення");
-    addresses.setText("На ПК виберіть Wi-Fi");getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    addresses.setText("На ПК виберіть USB, Wi-Fi або Авто");getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
  }
  void listen(){
     if(server!=null)return;

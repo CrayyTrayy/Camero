@@ -231,7 +231,7 @@ public sealed partial class MainWindow:Window {
         var ip=Input(vm.Address);ip.Width=230;ip.PlaceholderText="IPv4 або автопошук";
         Cards.Children.Add(Card(ip));
         Cards.Children.Add(ButtonFor("Повторити пошук",()=>{vm.Address=ip.Text.Trim();vm.Connect();}));
-        Cards.Children.Add(Text("Android та iOS: виберіть Wi-Fi. Для автопошуку залиште поле порожнім. Якщо телефон не знайдено, введіть його IPv4 і натисніть «Повторити пошук». USB-модем Android також працює через Wi-Fi у цьому меню."));
+        Cards.Children.Add(Text("Android та iOS: виберіть Wi-Fi. Для автопошуку залиште поле порожнім. Якщо телефон не знайдено, введіть його IPv4 і натисніть «Повторити пошук». Для прямого USB Android потрібні Platform-Tools на ПК й налагодження USB на телефоні."));
     }else if(section==2){
         for(int i=1;i<=4;i++){int slot=i;var col=new StackPanel{Spacing=12};col.Children.Add(Text("Профіль 0"+slot,20));var row=Row();
         row.Children.Add(ButtonFor("Зберегти",()=>vm.Preset(slot,true)));row.Children.Add(ButtonFor("Застосувати",()=>vm.Preset(slot,false),"Відновити параметри профілю",true));col.Children.Add(row);Cards.Children.Add(Card(col));}
