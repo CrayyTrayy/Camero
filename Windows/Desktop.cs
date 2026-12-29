@@ -41,6 +41,12 @@ sealed class StudioViewModel:IDisposable {
  public bool Recording=>record!=null;
  public Action? Refresh;
  Direct? output; nint camera;
+ public bool Mirror{get;private set;}
+ public void SetMirror(bool value){
+    Mirror=value;
+    if(output!=null)output.Mirror=value;
+    SavePreferences();
+ }
  int width,height,sourceFps,outHeight,outFps;
  bool outFast;
  long lastReader=-10000;
@@ -69,7 +75,7 @@ sealed class StudioViewModel:IDisposable {
         }catch(JsonException){}
     });
     try{var lines=File.ReadAllLines(Path.Combine(folder,"prefs"));
-        Route=int.Parse(lines[0]);Address=lines[1];Fast=bool.Parse(lines[2]);show=lines.Length<5||bool.Parse(lines[4]);S=JsonSerializer.Deserialize<Settings>(lines[3])??new();
+        Mirror=lines.Length>5&&bool.TryParse(lines[5],out var mirror)&&mirror;Route=int.Parse(lines[0]);Address=lines[1];Fast=bool.Parse(lines[2]);show=lines.Length<5||bool.Parse(lines[4]);S=JsonSerializer.Deserialize<Settings>(lines[3])??new();
     }catch{}
  }
  public void Preset(int i,bool save){
@@ -84,7 +90,10 @@ sealed class StudioViewModel:IDisposable {
  public void Apply(){
     if(!S.mic)Mic.Stop();
     link.Control(JsonSerializer.SerializeToUtf8Bytes(S));
-    var lines=new[]{Route.ToString(),Address,Fast.ToString(),JsonSerializer.Serialize(S),show.ToString()};
+    SavePreferences();
+ }
+ void SavePreferences(){
+    var lines=new[]{Route.ToString(),Address,Fast.ToString(),JsonSerializer.Serialize(S),show.ToString(),Mirror.ToString()};
     preferences.Schedule(()=>{try{File.WriteAllLines(Path.Combine(folder,"prefs"),lines);}catch(Exception e){issue=e.Message;}});
  }
  public void Connect(){
@@ -119,7 +128,7 @@ sealed class StudioViewModel:IDisposable {
             if(camera==0){issue="Закрийте інші джерела Camero Camera";Enabled=false;Apply();return;}
         }
         height=S.height;width=height*16/9;sourceFps=S.fps;
-        output=new Direct(link,camera,width,height,sourceFps,outHeight*16/9,outHeight,outFast,Preview);
+        output=new Direct(link,camera,width,height,sourceFps,outHeight*16/9,outHeight,outFast,Preview){Mirror=this.Mirror};
         output.Start();Apply();
     }catch(Exception e){issue=e.Message;Enabled=false;Stop();}
  }

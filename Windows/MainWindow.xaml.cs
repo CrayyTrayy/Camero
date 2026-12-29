@@ -134,6 +134,16 @@ public sealed partial class MainWindow:Window {
     await Press(All);
     if(!ReferenceEquals(originalCard,Cards.Children[0])||!ReferenceEquals(originalMic,Center.Children[0]))throw new InvalidOperationException("Controls recreated");
     log.Add("Stable controls after All OK");
+    var mirrorButton=(Button)Center.Children[2];
+    var prior=vm.Mirror;
+    await Press(mirrorButton);
+    if(vm.Mirror==prior||mirrorButton.Background!=orange)throw new InvalidOperationException("mirror on");
+    byte[] pattern=[1,10,20,30,40,50,60,70,80,91,92,93,94],result=new byte[13];
+    Direct.Reflect(pattern,result,4,2);
+    if(!result.SequenceEqual(new byte[]{1,40,30,20,10,80,70,60,50,93,94,91,92}))throw new InvalidOperationException("NV12 mirror");
+    await Press(mirrorButton);
+    if(vm.Mirror!=prior||!ReferenceEquals(originalMic,Center.Children[0]))throw new InvalidOperationException("mirror off");
+    log.Add("Mirror toggle + Y and UV order OK");
     if(vm.S.autoKeys.Count!=7)throw new InvalidOperationException("All");
     vm.Preset(1,true);vm.S.zoom=3;vm.Preset(1,false);
     if(vm.S.zoom!=1)throw new InvalidOperationException("Preset");
@@ -172,6 +182,7 @@ public sealed partial class MainWindow:Window {
     ((Button)Left.Children[1]).Content=(vm.S.height==2160?"4K":vm.S.height+"p")+" · "+vm.S.fps;
     ((FontIcon)((Button)Center.Children[0]).Content).Glyph=vm.S.mic?"\uE720":"\uE74F";
     ((FontIcon)((Button)Center.Children[1]).Content).Glyph=vm.Recording?"\uE71A":"\uEA3B";
+    ((Button)Center.Children[2]).Background=vm.Mirror?orange:light;
     var output=(Button)Right.Children[0];output.Background=vm.Enabled?orange:light;
     output.Content=vm.Enabled?"Камера увімкнена":"Увімкнути камеру";
  }
@@ -188,6 +199,10 @@ public sealed partial class MainWindow:Window {
     Center.Children.Add(mic);
     var record=Icon(vm.Recording?"\uE71A":"\uEA3B",vm.Recording?"Зупинити запис":"Записати оригінал H.264 та WAV у Відео",()=>{vm.ToggleRecord();SyncBar();},true);
     record.Width=record.Height=56;Center.Children.Add(record);
+    var mirror=ButtonFor("↔",()=>{vm.SetMirror(!vm.Mirror);SyncBar();},"Віддзеркалити по горизонталі · перегляд і віртуальна камера",vm.Mirror);
+    mirror.Width=mirror.Height=44;mirror.FontSize=24;mirror.Padding=new Thickness(0);mirror.CornerRadius=new CornerRadius(22);
+    Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(mirror,"Віддзеркалити по горизонталі");
+    Center.Children.Add(mirror);
     Right.Children.Add(ButtonFor(vm.Enabled?"Камера увімкнена":"Увімкнути камеру",()=>{vm.Enabled=!vm.Enabled;vm.Restart();SyncBar();},"Віртуальна камера DirectShow",vm.Enabled));
     }else SyncBar();
     if(section==4){AudioPanel();}else if(section==0){
@@ -213,7 +228,7 @@ public sealed partial class MainWindow:Window {
         Choose("Кадри за секунду",["30","60"],vm.S.fps==30?0:1,i=>{vm.S.fps=i==0?30:60;vm.Restart();});
         Choose("Вихід",["NV12","RGB24"],vm.Fast?0:1,i=>{vm.Fast=i==0;vm.Restart();});
         Choose("Попередній перегляд",["Так","Ні"],vm.show?0:1,i=>{vm.show=i==0;vm.Frame=null;vm.Apply();});
-        Cards.Children.Add(ButtonFor("Заводські налаштування",()=>{vm.Mic.Set(new());vm.S=new();vm.Route=0;vm.Fast=vm.show=true;vm.Address="";vm.Restart();vm.Connect();Render();}));
+        Cards.Children.Add(ButtonFor("Заводські налаштування",()=>{vm.Mic.Set(new());vm.SetMirror(false);vm.S=new();vm.Route=0;vm.Fast=vm.show=true;vm.Address="";vm.Restart();vm.Connect();Render();}));
     }
  }
  void AudioPanel(){

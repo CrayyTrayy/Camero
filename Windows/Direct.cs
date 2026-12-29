@@ -20,6 +20,20 @@ sealed class Direct(Link link,nint camera,int w,int h,int fps,int ow,int oh,bool
     [DllImport("libyuv")]static extern unsafe int NV12Scale(byte* y,int sy,byte* uv,int suv,int w,int h,byte* dest,int dy,byte* duv,int stride,int dw,int dh,int filter);
     [DllImport("libyuv")]static extern unsafe int NV12ToI420Rotate(byte* y,int sy,byte* uv,int suv,byte* dy,int ys,byte* u,int us,byte* v,int vs,int width,int height,int rotation);
     [DllImport("libyuv")]static extern unsafe int I420ToNV12(byte* y,int sy,byte* u,int su,byte* v,int sv,byte* dy,int dys,byte* uv,int duvs,int width,int height);
+    public volatile bool Mirror;
+    byte[]? reflected;
+    [DllImport("libyuv",CallingConvention=CallingConvention.Cdecl)]
+    static extern unsafe int NV12Mirror(byte* y,int sy,byte* uv,int suv,byte* dy,int stride,byte* duv,int strideUV,int width,int height);
+    internal static unsafe void Reflect(byte[] source,byte[] destination,int width,int height){
+        int n=checked(width*height);
+        if(width<=0||height<=0||(width&1)!=0||(height&1)!=0||source==destination||
+            source.Length<1L+n+n/2||destination.Length<1L+n+n/2)throw new ArgumentException("NV12");
+        destination[0]=source[0];
+        fixed(byte* src=source,dst=destination){
+            if(NV12Mirror(src+1,width,src+1+n,width,dst+1,width,dst+1+n,width,width,height)!=0)
+                throw new InvalidOperationException("NV12Mirror");
+        }
+    }
     byte[]? reduced,planar,oriented;
     unsafe byte[] Rotate(byte[] src,int angle){
         if(angle is not (90 or 180 or 270))return src;
@@ -67,6 +81,11 @@ sealed class Direct(Link link,nint camera,int w,int h,int fps,int ow,int oh,bool
                     fixed(byte* p=yuv,d=crop)if(NV12Scale(p+1+y*w+x,w,p+1+w*h+y/2*w+x,w,cw,ch,d+1,w,d+1+w*h,w,w,h,2)==0)yuv=crop;
                 }
                 yuv=Rotate(yuv,(int)m.GetValueOrDefault("rotation"));
+                if(Mirror){
+                    reflected??=new byte[1+w*h*3/2];
+                    Reflect(yuv,reflected,w,h);
+                    yuv=reflected;
+                }
                 var send=yuv;
                 if(scaled!=null){
                     scaled[0]=1;
