@@ -29,44 +29,70 @@ final class AccessoryLink implements AutoCloseable {
         public void onReceive(Context context,Intent intent){
             if(permissionAction.equals(intent.getAction())){
                 permissionPending=false;
-                UsbAccessory[] devices=manager.getAccessoryList();
-                if(devices!=null)for(UsbAccessory device:devices){
-                    if(manager.hasPermission(device)){connect();break;}
-                }
+                denied=true;
+                connect();
             }else if(UsbManager.ACTION_USB_ACCESSORY_DETACHED.equals(intent.getAction())){
                 stop();
+                connect();
             }
         }
     };
 
+    private final android.os.Handler handler=new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable probe=this::connect;
+    private boolean denied,closed;
+    private void status(String text){
+        if(activity.server!=null&&activity.active==null)activity.addresses.setText("USB · "+text);
+    }
     void connect(){
-        if(activity.server==null||manager==null||pipe!=null)return;
-        UsbAccessory[] accessories=manager.getAccessoryList();
-        if(accessories==null)return;
-        for(UsbAccessory accessory:accessories){
-            if(!"Camero".equals(accessory.getManufacturer())||!"Camero Studio".equals(accessory.getModel()))continue;
-            if(!manager.hasPermission(accessory)){
-                if(!permissionPending){
-                    permissionPending=true;
-                    Intent intent=new Intent(permissionAction).setPackage(activity.getPackageName());
-                    manager.requestPermission(accessory,PendingIntent.getBroadcast(activity,0,intent,
-                        PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT));
+        handler.removeCallbacks(probe);
+        if(closed||activity.server==null||manager==null||pipe!=null)return;
+        try{
+            UsbAccessory[] list=manager.getAccessoryList();
+            if(list==null||list.length==0){denied=false;return;}
+            for(UsbAccessory a:list){
+                if(!"Camero".equals(a.getManufacturer())||!"Camero Studio".equals(a.getModel()))continue;
+                if(!manager.hasPermission(a)){
+                    if(denied){status("немає дозволу. Зупиніть і знову підключіть");return;}
+                    if(!permissionPending&&activity.hasWindowFocus()){
+                        Intent intent=new Intent(permissionAction).setPackage(activity.getPackageName());
+                        PendingIntent callback=PendingIntent.getBroadcast(activity,0,intent,
+                            PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
+                        permissionPending=true;
+                        manager.requestPermission(a,callback);
+                    }
+                    status("підтвердьте доступ до аксесуара");
+                    return;
                 }
+                permissionPending=false;denied=false;
+                ParcelFileDescriptor fd=manager.openAccessory(a);
+                if(fd==null){status("аксесуар зайнятий, повторюємо");return;}
+                Pipe started=new Pipe(fd);
+                pipe=started;
+                status("аксесуар відкрито, очікування ПК");
+                new Thread(()->{
+                    started.run();
+                    handler.post(()->{
+                        if(pipe!=started)return;
+                        pipe=null;
+                        status("відновлення зв’язку");
+                        handler.postDelayed(probe,900);
+                    });
+                },"Camero USB").start();
                 return;
             }
-            ParcelFileDescriptor descriptor=manager.openAccessory(accessory);
-            if(descriptor==null)return;
-            Pipe started=new Pipe(descriptor);
-            pipe=started;
-            new Thread(()->{
-                started.run();
-                activity.runOnUiThread(()->{if(pipe==started)pipe=null;});
-            },"Camero USB").start();
-            return;
+            status("інший аксесуар. Перепідключіть кабель");
+        }catch(RuntimeException e){
+            permissionPending=false;
+            status("помилка доступу: "+e.getClass().getSimpleName());
+        }finally{
+            if(!closed&&activity.server!=null&&pipe==null)handler.postDelayed(probe,1000);
         }
     }
 
     void stop(){
+        handler.removeCallbacks(probe);
+        denied=false;permissionPending=false;
         Pipe old=pipe;
         pipe=null;
         if(old!=null)old.close();
@@ -74,7 +100,7 @@ final class AccessoryLink implements AutoCloseable {
 
     public void close(){
         stop();
-        activity.unregisterReceiver(receiver);
+        closed=true;activity.unregisterReceiver(receiver);
     }
 
     private static final class Pipe implements AutoCloseable {

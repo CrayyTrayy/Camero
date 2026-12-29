@@ -1,4 +1,4 @@
-# Camero для Android 1.0.11
+# Camero для Android 1.0.12
 
 Тестова версія для Android 10 і новіших. Для автоматичного визначення форматів потрібна Camero Studio 1.0.11 або новіша. [Завантажити Camero.apk](https://github.com/CrayyTrayy/Camero/releases/latest/download/Camero.apk).
 

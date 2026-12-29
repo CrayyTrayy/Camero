@@ -129,7 +129,7 @@ public class Main extends Activity {
     group(config,"Кадри за секунду","fps",new String[]{"30","60"},new String[]{"30","60"});
     group(config,"Об’єктив","lens",new String[]{"Основна","Надширока","Передня"},new String[]{"back","wide","front"});
     mic=button("Мікрофон · увімкнено",orange);config.addView(mic,new LinearLayout.LayoutParams(-1,dp(48)));
-    stack.addView(label("Обидва пристрої мають бути в одній мережі. Якщо код не з’являється, введіть IP телефона в Camero Studio → Підключення.",13));
+    stack.addView(label("USB: виберіть USB на ПК й дозвольте доступ до аксесуара. Wi-Fi: підключіть обидва пристрої до однієї мережі. Якщо код не з’являється, введіть IP телефона в Camero Studio → Підключення.",13));
     setContentView(root);
     try{params=new JSONObject("{\"height\":1080,\"fps\":30,\"lens\":\"back\",\"mic\":true}");}catch(Exception ignored){}
     refresh();
@@ -146,7 +146,7 @@ public class Main extends Activity {
  AccessoryLink accessory;
  boolean pendingStart;
  @Override protected void onNewIntent(android.content.Intent intent){
-    super.onNewIntent(intent);
+    super.onNewIntent(intent);setIntent(intent);
     if(accessory!=null)accessory.connect();
  }
  @Override protected void onDestroy(){
@@ -154,7 +154,7 @@ public class Main extends Activity {
     writer.shutdownNow();
     super.onDestroy();
  }
- @Override protected void onResume(){super.onResume();if(pendingStart){pendingStart=false;listen();}}
+ @Override protected void onResume(){super.onResume();if(pendingStart){pendingStart=false;listen();}else if(accessory!=null)accessory.connect();}
  @Override protected void onStart(){super.onStart();visible=true;}
  @Override protected void onStop(){visible=false;stop();super.onStop();}
  void stop(){
@@ -195,7 +195,7 @@ public class Main extends Activity {
         List<String> ips=new ArrayList<>();
         for(NetworkInterface net:Collections.list(NetworkInterface.getNetworkInterfaces()))
             for(InetAddress a:Collections.list(net.getInetAddresses()))if(a instanceof Inet4Address&&a.isSiteLocalAddress())ips.add(a.getHostAddress());
-        runOnUiThread(()->{if(server==s)addresses.setText("Wi-Fi   ·   "+String.join("   /   ",ips));});
+        runOnUiThread(()->{if(server==s&&!addresses.getText().toString().startsWith("USB ·"))addresses.setText("Wi-Fi   ·   "+String.join("   /   ",ips));});
     }catch(Exception ignored){}
     byte[] trusted=null;
     String last="Очікування ПК · звірте код на обох пристроях";
