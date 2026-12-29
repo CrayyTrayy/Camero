@@ -4,7 +4,10 @@
 <FontIcon Glyph="&#xE722;" Foreground="#FF5714" FontSize="23"/><TextBlock Text="CAMERO" CharacterSpacing="190" FontWeight="SemiBold" FontSize="18"/><TextBlock Text="СТУДІЯ   /   01" Foreground="#909090" VerticalAlignment="Center" FontSize="11" CharacterSpacing="130"/>
 </StackPanel></Grid>
 <Grid Grid.Row="1" ColumnDefinitions="64,*,Auto" ColumnSpacing="16">
-<Border Background="#252525" CornerRadius="22" Padding="8,14"><StackPanel x:Name="Rail" Spacing="14"/></Border>
+<Border Background="#252525" CornerRadius="22" Padding="8,14"><Grid RowDefinitions="*,Auto" RowSpacing="14">
+<StackPanel x:Name="Rail" Spacing="14" VerticalAlignment="Top"/>
+<StackPanel x:Name="RailBottom" Grid.Row="1" VerticalAlignment="Bottom"/>
+</Grid></Border>
 <Grid Grid.Column="1" RowDefinitions="*,Auto" RowSpacing="14">
 <Border Background="#101010" CornerRadius="24">
 <Grid><Image x:Name="Preview" Stretch="Uniform"/>

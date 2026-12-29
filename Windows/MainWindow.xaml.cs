@@ -85,7 +85,7 @@ public sealed partial class MainWindow:Window {
     Orbit.Children.Add(new FontIcon{Glyph="\uE714",FontSize=45,Margin=new Thickness(54,54,0,0),Foreground=light});
     string[] names=["Камера","Підключення","Профілі","Налаштування","Мікрофон"];
     string[] glyphs=["\uE714","\uE701","\uE8B7","\uE713","\uE720"];
-    for(int i=0;i<names.Length;i++){int j=i;var b=Icon(glyphs[i],names[i],()=>{section=j;Render();});nav.Add(b);Rail.Children.Add(b);}
+    for(int i=0;i<names.Length;i++){int j=i;var b=Icon(glyphs[i],names[i],()=>{section=j;Render();});nav.Add(b);(i==3?RailBottom:Rail).Children.Add(b);}
     All.Click+=(_,_)=>{vm.S.autoKeys=specs.Select(x=>x.id).ToHashSet();vm.Apply();foreach(var update in updates)update();};
     vm.Refresh=()=>{if(section==0||section==2){SyncBar();foreach(var update in updates)update();}else Render();};
     Root.SizeChanged+=(_,e)=>{
@@ -117,6 +117,8 @@ public sealed partial class MainWindow:Window {
     }
     await Press(nav[0]);
     var log=new List<string>();
+    if(Rail.Children.Count!=4||!ReferenceEquals(RailBottom.Children[0],nav[3])||!ReferenceEquals(Rail.Children[3],nav[4]))throw new Exception("Navigation order");
+    log.Add("Settings at bottom; microphone in top group OK");
     // Exercise the same mode controls with a restricted test capability table.
     vm.link.ModeBits=(1<<2)|(1<<3)|(1<<4)|(1<<12);
     section=3;Render();
