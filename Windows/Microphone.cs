@@ -7,14 +7,13 @@ using System.Threading.Channels;
 using System.Text.Json;
 namespace Camero;
 
-sealed record MicOptions(int Gain=0,int Level=100,int Gate=-65,int Monitor=30,bool Enabled=false,string Target="");
+sealed record MicOptions(int Gain=0,int Level=100,int Gate=-65,bool Enabled=false,string Target="");
 sealed class Microphone:IDisposable {
  readonly DeferredWrite settings=new();
  readonly string path;
  public volatile MicOptions Options=new();
  public volatile float Peak;
- public volatile string Status="Очікування звуку", MonitorStatus="";
- public volatile bool Listen;
+ public volatile string Status="Очікування звуку";
  long last=-10000;
  public bool Recent=>Environment.TickCount64-Interlocked.Read(ref last)<650;
  public string SaveError="";
@@ -78,7 +77,7 @@ sealed class Microphone:IDisposable {
     }
     long now=Environment.TickCount64;Interlocked.Exchange(ref last,now);
     Peak=(float)Math.Max(peak,Peak*.90);
-    if(opts.Enabled||Listen)queue.Writer.TryWrite((packet,sr,now));
+    if(opts.Enabled)queue.Writer.TryWrite((packet,sr,now));
  }
  sealed class Output:IDisposable{
     public readonly BufferedWaveProvider Buffer;
@@ -116,7 +115,7 @@ sealed class Microphone:IDisposable {
     public void Dispose(){try{player.Dispose();}finally{device.Dispose();}}
  }
  async Task Pump(){
-    Output? cable=null,monitor=null;
+    Output? cable=null;
     int rate=0;string target="";long retry=0;
     try{
         await foreach(var item in queue.Reader.ReadAllAsync()){
@@ -126,7 +125,6 @@ sealed class Microphone:IDisposable {
                 cable?.Dispose();cable=null;retry=0;
                 Status=o.Enabled?"Очікування звуку":"Вимкнено";
             }
-            if(reset||!Listen){monitor?.Dispose();monitor=null;if(item.data==null)MonitorStatus="";}
             if(item.data==null)continue;
             rate=item.rate;target=o.Target;
             if(Environment.TickCount64-item.time>300)continue;
@@ -141,12 +139,8 @@ sealed class Microphone:IDisposable {
                     Status=Steam(cable.Name)?"Вхід: Steam Streaming Microphone":VB(cable.Name)?"Discord · CABLE Output":"Вихід: "+cable.Name;
                 }catch(Exception ex){Status="Кабель недоступний · "+ex.Message;cable?.Dispose();cable=null;retry=Environment.TickCount64+3000;}
             }
-            if(Listen){
-                try{monitor??=new Output(rate,null);monitor.Feed(item.data,o.Monitor);MonitorStatus="";}
-                catch(Exception ex){MonitorStatus=ex.Message;Listen=false;monitor?.Dispose();monitor=null;}
-            }
+
         }
-    }finally{cable?.Dispose();monitor?.Dispose();}
+    }finally{cable?.Dispose();}
  }
- public void ToggleMonitor(){Listen=!Listen;queue.Writer.TryWrite((null,0,0));}
 }

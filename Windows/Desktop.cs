@@ -26,7 +26,16 @@ sealed class StudioViewModel:IDisposable {
  public bool Fast=true,Enabled=true;
  public string Address="",issue="";
  public volatile byte[]? Frame,Drawing;
- public bool listen=>Mic.Listen;
+ public Action? OnFrame;
+ int pendingPreview;
+ void PublishPreview(byte[] pixels){
+    Frame=pixels;
+    if(Interlocked.Exchange(ref pendingPreview,1)!=0)return;
+    if(!ui.TryEnqueue(()=>{
+        Interlocked.Exchange(ref pendingPreview,0);
+        if(!closed)OnFrame?.Invoke();
+    }))Interlocked.Exchange(ref pendingPreview,0);
+ }
  public volatile bool show=true;
  public readonly Microphone Mic;
  public bool Recording=>record!=null;
@@ -116,7 +125,6 @@ sealed class StudioViewModel:IDisposable {
  }
  void Stop(){output?.Dispose();output=null;if(camera!=0)Camera.scDeleteCamera(camera);camera=0;lastReader=-10000;Frame=null;}
  public void Dispose(){closed=true;stop.Cancel();try{retiring.Wait();}catch(AggregateException){}Stop();preferences.Dispose();Mic.Dispose();EndRecord();}
- public void Listen(){Mic.ToggleMonitor();}
  readonly object sync=new();
  FileStream? record;
  WaveFileWriter? wav;
@@ -145,16 +153,16 @@ sealed class StudioViewModel:IDisposable {
  }
     [DllImport("libyuv")]static extern unsafe int NV12Scale(byte* y,int sy,byte* uv,int suv,int w,int h,byte* dest,int dy,byte* duv,int stride,int dw,int dh,int filter);
     [DllImport("libyuv")]static extern unsafe int NV12ToARGB(byte* y,int sy,byte* uv,int suv,nint d,int stride,int w,int h);
-    readonly byte[] small=new byte[640*360*3/2];
-    readonly byte[][] ring=[new byte[640*360*4],new byte[640*360*4],new byte[640*360*4]];int slot;
+    readonly byte[] small=new byte[960*540*3/2];
+    readonly byte[][] ring=[new byte[960*540*4],new byte[960*540*4],new byte[960*540*4]];int slot;
     unsafe void Preview(byte[] yuv){
         if(!show)return;
         fixed(byte* src=yuv,dst=small){
-            if(NV12Scale(src+1,width,src+1+width*height,width,width,height,dst,640,dst+640*360,640,640,360,0)!=0)return;
+            if(NV12Scale(src+1,width,src+1+width*height,width,width,height,dst,960,dst+960*540,960,960,540,0)!=0)return;
 
             var pixels=ring[slot++%3];if(ReferenceEquals(pixels,Drawing))return;
-            fixed(byte* b=pixels)NV12ToARGB(dst,640,dst+640*360,640,(nint)b,2560,640,360);
-            Frame=pixels;
+            fixed(byte* b=pixels)NV12ToARGB(dst,960,dst+960*540,960,(nint)b,3840,960,540);
+            PublishPreview(pixels);
         }
     }
 }

@@ -1,0 +1,6 @@
+Camero dynamically links unmodified FFmpeg libraries (avcodec, avutil, swresample), LGPL 2.1 or later. See FFmpeg-LICENSE.txt in the application directory.
+Package: https://www.nuget.org/packages/TqkLibrary.FFmpeg.Lgpl2.Native.Win.x64/8.1.2.21
+Source: https://github.com/FFmpeg/FFmpeg/tree/ce3c09c101
+Build scripts: https://github.com/tqk2811/FFmpegBuild
+Build tag: ffmpeg-n8.1.2-21-gce3c09c101-win64-lgpl2-shared-8.1
+Replacement of these libraries and reverse engineering for debugging modifications are permitted.

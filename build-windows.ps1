@@ -7,6 +7,15 @@ if (!$UseCurrentCompiler){
     if (!$root){throw 'Install the MSVC x64 compiler and Windows SDK'}
     & "$root\Common7\Tools\Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
 }
+$ff='tools/ffmpeg'
+$package='tqklibrary.ffmpeg.lgpl2.native.win.x64'
+$version='8.1.2.21'
+New-Item -Type Directory tools -Force|Out-Null
+if(!(Test-Path tools/ffmpeg.zip)){
+    Invoke-WebRequest "https://api.nuget.org/v3-flatcontainer/$package/$version/$package.$version.nupkg" -OutFile tools/ffmpeg.zip
+}
+if((Get-FileHash tools/ffmpeg.zip).Hash -ne 'E95400D907AF1F9BD3B2A80E285033179C44A9320077439409E8BD441463EAFC'){throw 'Unexpected FFmpeg package'}
+Expand-Archive tools/ffmpeg.zip $ff -Force
 & .\Native\build.cmd
 if($LASTEXITCODE){throw 'C++ failed'}
 Push-Location Native
@@ -21,6 +30,10 @@ if($LASTEXITCODE){throw 'Windows publish failed'}
 $bin='Windows/bin/Release/net10.0-windows10.0.19041.0/win-x64'
 Copy-Item "$bin/Camero.pri","$bin/App.xbf","$bin/MainWindow.xbf" out-winui -Force
 Copy-Item Native/CameroCamera.dll,Native/CameroDecode.dll out-winui -Force
+foreach($lib in 'avcodec-62','avutil-60','swresample-6'){
+    Copy-Item "$ff/runtimes/win-x64/native/$lib.dll" out-winui -Force
+}
+Copy-Item "$ff/docs/LICENSE.txt" out-winui/FFmpeg-LICENSE.txt -Force
 if (!(Test-Path out-winui/Camero.exe)){throw 'Missing WinUI binary'}
 if (!$ISCC) {
     $ISCC="$PSScriptRoot\tools\inno\tools\ISCC.exe"

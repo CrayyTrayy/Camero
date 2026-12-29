@@ -6,7 +6,7 @@ sealed class Direct(Link link,nint camera,int w,int h,int fps,int ow,int oh,bool
     [DllImport("CameroDecode.dll")]static extern int OpenDecoder(int width,int height,int fps,int gpu,out nint decoder);
     [DllImport("CameroDecode.dll")]static extern int Decode(nint decoder,byte[] packet,int count,byte[] output);
     [DllImport("CameroDecode.dll")]static extern void CloseDecoder(nint decoder);
-    readonly Channel<byte[]> frames=Channel.CreateBounded<byte[]>(new BoundedChannelOptions(5){FullMode=BoundedChannelFullMode.DropOldest});
+    readonly Channel<byte[]> frames=Channel.CreateBounded<byte[]>(new BoundedChannelOptions(8){FullMode=BoundedChannelFullMode.DropOldest});
     volatile bool stopping;
     Task? worker;
     public void Start(){
@@ -100,7 +100,7 @@ sealed class Direct(Link link,nint camera,int w,int h,int fps,int ow,int oh,bool
             bool gpu=Environment.GetEnvironmentVariable("CAMERO_CPU")!="1";
             int status=OpenDecoder(w,h,fps,gpu?1:0,out decoder);
             if(status<0&&gpu){gpu=false;status=OpenDecoder(w,h,fps,0,out decoder);}
-            link.Engine=gpu?"D3D11":"CPU";
+            link.Engine=gpu?"D3D11VA":"CPU";
             if(status<0)throw new COMException("OpenDecoder",status);
             bool needKey=true;
             byte[] Allocate(){var b=new byte[w*h*3/2+1];b[0]=1;return b;}
