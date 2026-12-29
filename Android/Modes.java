@@ -28,6 +28,10 @@ final class Modes {
         if(ids[0]==null){ids[0]=id;main=focal;}
         else if(focal>0&&focal<main*.85f&&focal<shortest){ids[1]=id;shortest=focal;}
     }
+    // Advisory metadata for older desktop clients only.
+    try{probe(manager);}catch(Exception ignored){mask=-1;}
+ }
+ private void probe(CameraManager manager)throws Exception{
     MediaCodec codec=MediaCodec.createEncoderByType("video/avc");
     MediaCodecInfo.VideoCapabilities avc;
     try{avc=codec.getCodecInfo().getCapabilitiesForType("video/avc").getVideoCapabilities();}
@@ -58,21 +62,5 @@ final class Modes {
         .filter(size->map.getOutputMinFrameDuration(SurfaceTexture.class,size)*fps<=1005000000L)
         .min(Comparator.comparingInt(size->Math.abs(size.getWidth()-1280)+Math.abs(size.getHeight()-720)))
         .orElse(null);
- }
- boolean supports(String lens,int h,int fps){
-    int l=lenses.indexOf(lens),i=heights.indexOf(h);
-    if(l<0||h!=0&&i<0)return false;
-    int bits=mask>>(6*l)&63;
-    if(h==0)return bits!=0;
-    return ((bits>>(2*i))&(fps==0?3:fps==30?1:fps==60?2:0))!=0;
- }
- boolean fit(JSONObject j)throws JSONException{
-    if(mask==0)return false;
-    String lens=j.optString("lens");int h=j.optInt("height"),f=j.optInt("fps");
-    if(supports(lens,h,f))return false;
-    if(!supports(lens,0,0))for(String l:lenses)if(supports(l,0,0)){lens=l;break;}
-    if(!supports(lens,h,0))for(int a:new int[]{1080,720,2160})if(supports(lens,a,0)){h=a;break;}
-    if(!supports(lens,h,f))f=supports(lens,h,30)?30:60;
-    j.put("lens",lens).put("height",h).put("fps",f);return true;
  }
 }

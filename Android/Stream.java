@@ -22,7 +22,7 @@ final class Stream implements AutoCloseable {
  final Modes modes;
  Stream(Main a,Wire w)throws Exception{
     app=a;wire=w;manager=a.getSystemService(CameraManager.class);modes=new Modes(manager);
-    wire.send(Wire.join(new byte[]{12},Integer.toString(modes.mask).getBytes(StandardCharsets.US_ASCII)));
+    if(modes.mask>=0)wire.send(Wire.join(new byte[]{12},Integer.toString(modes.mask).getBytes(StandardCharsets.US_ASCII)));
     thread.start();handler=new Handler(thread.getLooper());
  }
  void recover(){
@@ -49,8 +49,9 @@ final class Stream implements AutoCloseable {
  int generation;
  void open()throws Exception{
     int gen=generation;front=lens.equals("front");
-    if(!modes.supports(lens,height,fps))throw new IllegalArgumentException();
-    String id=modes.ids[Modes.lenses.indexOf(lens)];
+    int index=Modes.lenses.indexOf(lens);
+    if(index<0||modes.ids[index]==null){release();height=0;report("Недоступна камера · виберіть іншу");return;}
+    String id=modes.ids[index];
     chars=manager.getCameraCharacteristics(id);
     sensor=chars.get(CameraCharacteristics.SENSOR_ORIENTATION);
     MediaFormat format=MediaFormat.createVideoFormat("video/avc",width,height);
@@ -66,7 +67,11 @@ final class Stream implements AutoCloseable {
             camera=d;
             try{
                 SurfaceTexture texture=app.preview.getSurfaceTexture();if(texture==null)throw new IllegalStateException();
-                Size size=Modes.previewSize(chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP),fps);
+                android.hardware.camera2.params.StreamConfigurationMap map=chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
+                Size size=null;
+                try{size=Modes.previewSize(map,fps);}catch(IllegalArgumentException ignored){}
+                if(size==null)size=Arrays.stream(map.getOutputSizes(SurfaceTexture.class))
+                    .min(Comparator.comparingInt(s->Math.abs(s.getWidth()-1280)+Math.abs(s.getHeight()-720))).get();
                 texture.setDefaultBufferSize(size.getWidth(),size.getHeight());view=new Surface(texture);
                 d.createCaptureSession(Arrays.asList(input,view),new CameraCaptureSession.StateCallback(){
                     public void onConfigured(CameraCaptureSession cs){
@@ -106,7 +111,7 @@ final class Stream implements AutoCloseable {
     if(rate()!=bitrate){bitrate=rate();Bundle p=new Bundle();p.putInt(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE,bitrate);encoder.setParameters(p);}
     micRequested=desired.optBoolean("mic",true);
     audio();
-    report(height+"p · "+range.getUpper()+" к/с · H.264 · "+(recorder==null?"без звуку":"мікрофон"));
+    report(height+"p · "+(range.getUpper()==fps?"":"запит "+fps+" · ")+"Camera2 до "+range.getUpper()+" к/с · H.264 · "+(recorder==null?"без звуку":"мікрофон"));
  }
  static byte[] bytes(ByteBuffer b){if(b==null)return new byte[0];byte[] a=new byte[b.remaining()];b.get(a);return a;}
  final Runnable drain=new Runnable(){

@@ -32,7 +32,6 @@ public class Main extends Activity {
  static final int orange=0xffff5714;
  ImageView mark;
  JSONObject params;
- Modes modes;
  volatile Wire active;
  volatile DatagramSocket discovery;
  android.net.wifi.WifiManager.MulticastLock multicast;
@@ -44,8 +43,8 @@ public class Main extends Activity {
     if(color!=0xff171717)l.setPadding(dp(13),dp(12),dp(13),dp(12));return l;
  }
  void group(LinearLayout parent,String title,String key,String[] names,String[] values){
-    TextView heading=label(title,14);heading.setGravity(Gravity.START);parent.addView(heading);heading.setVisibility(View.GONE);
-    LinearLayout row=new LinearLayout(this);parent.addView(row);row.setTag(heading);
+    TextView heading=label(title,14);heading.setGravity(Gravity.START);parent.addView(heading);
+    LinearLayout row=new LinearLayout(this);parent.addView(row);
     for(int i=0;i<names.length;i++){
         Button b=button(names[i],orange);b.setTextSize(13);b.setPadding(0,0,0,0);String value=values[i];
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(42),1);lp.setMargins(dp(2),0,dp(2),dp(10));row.addView(b,lp);
@@ -55,18 +54,12 @@ public class Main extends Activity {
  void refresh(){
     for(Map.Entry<Button,String[]> entry:keys.entrySet()){
         String[] pair=entry.getValue();
-        String lens=params.optString("lens");int h=params.optInt("height");
-        boolean show=modes!=null&&(pair[0].equals("lens")?modes.supports(pair[1],0,0):
-            pair[0].equals("height")?modes.supports(lens,Integer.parseInt(pair[1]),0):
-            modes.supports(lens,h,Integer.parseInt(pair[1])));
-        ((View)((View)entry.getKey().getParent()).getTag()).setVisibility(modes!=null&&modes.mask!=0?View.VISIBLE:View.GONE);
-        entry.getKey().setVisibility(show?View.VISIBLE:View.GONE);
         entry.getKey().getBackground().setTint(params.optString(pair[0]).equals(pair[1])?orange:0xffc5c5c5);
     }
     mic.setText(audio?"Мікрофон · увімкнено":"Мікрофон · вимкнено");mic.getBackground().setTint(audio?orange:0xffc5c5c5);
  }
  void edit(String key,Object value){
-    try{params.put(key,value);if(modes!=null)modes.fit(params);if(active==null)overrides.add(key);else publish();refresh();}catch(Exception ignored){}
+    try{params.put(key,value);if(active==null)overrides.add(key);else publish();refresh();}catch(Exception ignored){}
  }
  final ExecutorService writer=Executors.newSingleThreadExecutor();
  void publish(){
@@ -83,10 +76,7 @@ public class Main extends Activity {
         boolean send=!overrides.isEmpty();overrides.clear();
         audio=j.optBoolean("mic",true)&&checkSelfPermission(RECORD_AUDIO)==0;
         if(audio!=j.optBoolean("mic",true)){j.put("mic",audio);send=true;}
-        modes=stream.modes;
-        if(modes.fit(j))send=true;
         params=new JSONObject(j.toString());refresh();
-        if(modes.mask==0){state.setText("Немає сумісного режиму H.264");return;}
         if(send)publish();
         if(first)mark.setVisibility(View.GONE);
         stream.update(j);
