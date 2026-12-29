@@ -61,8 +61,10 @@ public sealed partial class MainWindow:Window {
     installing=true;driverMessage="Завантаження й перевірка VB-CABLE…";Render();
     try{
         await CableSetup.Run();
-        var cable=Microphone.Devices().FirstOrDefault(x=>Microphone.VB(x.name));
-        if(cable.id!=null && Microphone.HasCapture()){
+        var audio=await Task.Run(()=>(Microphone.Devices(),Microphone.HasCapture()));
+        audioEndpoints=audio;
+        var cable=audio.Item1.FirstOrDefault(x=>Microphone.VB(x.name));
+        if(cable.id!=null && audio.Item2){
             vm.Mic.Set(vm.Mic.Options with{Enabled=true,Target=cable.id});
             driverMessage="Готово. У Discord виберіть CABLE Output.";
         }else driverMessage="Вхід ще не доступний. Якщо інсталятор просить, перезавантажте ПК.";
@@ -85,7 +87,7 @@ public sealed partial class MainWindow:Window {
     Orbit.Children.Add(new FontIcon{Glyph="\uE714",FontSize=45,Margin=new Thickness(54,54,0,0),Foreground=light});
     string[] names=["Камера","Підключення","Профілі","Налаштування","Мікрофон"];
     string[] glyphs=["\uE714","\uE701","\uE8B7","\uE713","\uE720"];
-    for(int i=0;i<names.Length;i++){int j=i;var b=Icon(glyphs[i],names[i],()=>{section=j;Render();});nav.Add(b);(i==3?RailBottom:Rail).Children.Add(b);}
+    for(int i=0;i<names.Length;i++){int j=i;var b=Icon(glyphs[i],names[i],()=>{section=j;Render();if(j==4)ScanAudio();});nav.Add(b);(i==3?RailBottom:Rail).Children.Add(b);}
     All.Click+=(_,_)=>{vm.S.autoKeys=specs.Select(x=>x.id).ToHashSet();vm.Apply();foreach(var update in updates)update();};
     vm.Refresh=()=>{if(section==0||section==2){SyncBar();foreach(var update in updates)update();}else Render();};
     Root.SizeChanged+=(_,e)=>{
@@ -93,7 +95,7 @@ public sealed partial class MainWindow:Window {
         Left.Visibility=e.NewSize.Width<910?Visibility.Collapsed:Visibility.Visible;
         
     };
-    vm.Restart();if(!Environment.GetCommandLineArgs().Contains("--screens"))vm.Connect();Render();timer.Tick+=(_,_)=>Tick();timer.Start();vm.OnFrame=Present;
+    vm.Restart();if(!Environment.GetCommandLineArgs().Contains("--screens"))vm.Connect();Render();timer.Tick+=(_,_)=>Tick();timer.Start();vm.OnFrame=Present;if(section==4)ScanAudio();
     var tray=new Tray(this);
     Closed+= (_,_)=>{tray.Dispose();vm.OnFrame=null;timer.Stop();vm.Dispose();};
  }
@@ -231,7 +233,7 @@ public sealed partial class MainWindow:Window {
         var ip=Input(vm.Address);ip.Width=230;ip.PlaceholderText="IPv4 або автопошук";
         Cards.Children.Add(Card(ip));
         Cards.Children.Add(ButtonFor("Повторити пошук",()=>{vm.Address=ip.Text.Trim();vm.Connect();}));
-        Cards.Children.Add(Text("Android та iOS: виберіть Wi-Fi. Для автопошуку залиште поле порожнім. Якщо телефон не знайдено, введіть його IPv4 і натисніть «Повторити пошук». Для прямого USB Android потрібні Platform-Tools на ПК й налагодження USB на телефоні."));
+        Cards.Children.Add(Text("Android та iOS: виберіть Wi-Fi. Для автопошуку залиште поле порожнім. Якщо телефон не знайдено, введіть його IPv4 і натисніть «Повторити пошук». Для Android натисніть USB і підтвердьте дозвіл Camero на телефоні. На ПК потрібен драйвер UsbDk."));
     }else if(section==2){
         for(int i=1;i<=4;i++){int slot=i;var col=new StackPanel{Spacing=12};col.Children.Add(Text("Профіль 0"+slot,20));var row=Row();
         row.Children.Add(ButtonFor("Зберегти",()=>vm.Preset(slot,true)));row.Children.Add(ButtonFor("Застосувати",()=>vm.Preset(slot,false),"Відновити параметри профілю",true));col.Children.Add(row);Cards.Children.Add(Card(col));}
@@ -242,12 +244,30 @@ public sealed partial class MainWindow:Window {
         Cards.Children.Add(ButtonFor("Заводські налаштування",()=>{vm.Mic.Set(new());vm.SetMirror(false);vm.S=new();vm.Route=0;vm.Fast=vm.show=true;vm.Address="";vm.Restart();vm.Connect();Render();}));
     }
  }
+ (List<(string id,string name)> devices,bool capture)? audioEndpoints;
+ bool scanningAudio;
+ string audioScanError="";
+ async void ScanAudio(){
+    if(scanningAudio)return;
+    scanningAudio=true;
+    try{
+        audioEndpoints=await Task.Run(()=>{
+            var devices=Microphone.Devices();
+            return (devices,devices.Any(d=>Microphone.VB(d.name))&&Microphone.HasCapture());
+        });
+        audioScanError="";
+    }catch(Exception ex){audioScanError=ex.Message;}
+    finally{scanningAudio=false;}
+    if(section==4)Render();
+ }
  void AudioPanel(){
     var m=vm.Mic;var o=m.Options;
+    if(audioScanError!="")Cards.Children.Add(Text(audioScanError));
+    if(audioEndpoints==null&&audioScanError=="")Cards.Children.Add(Text("Пошук аудіопристроїв…"));
     if(driverMessage!="")Cards.Children.Add(Text(driverMessage));
     try{
-        var vb=Microphone.Devices().FirstOrDefault(x=>Microphone.VB(x.name));
-        if(vb.id!=null && Microphone.HasCapture()){
+        var vb=(audioEndpoints?.devices??[]).FirstOrDefault(x=>Microphone.VB(x.name));
+        if(vb.id!=null && audioEndpoints?.capture==true){
             Cards.Children.Add(ButtonFor("Discord · CABLE Output",()=>{
                 m.Set(m.Options with{Target=vb.id,Enabled=true,Gate=-65,Gain=0,Level=100});
                 vm.S.mic=true;vm.Apply();Render();
@@ -298,9 +318,9 @@ public sealed partial class MainWindow:Window {
     Cards.Children.Add(Text("Віртуальний пристрій",17));
     Cards.Children.Add(ButtonFor("Автовибір",()=>{m.Set(m.Options with{Target=""});Render();},"Спочатку віртуальний кабель, потім Steam",o.Target==""));
     try{
-        var devices=Microphone.Devices();
+        var devices=audioEndpoints?.devices??[];
         foreach(var d in devices)Cards.Children.Add(ButtonFor(d.name,()=>{m.Set(m.Options with{Target=d.id});Render();},d.name,o.Target==d.id));
-        if(devices.Count==0)Cards.Children.Add(Text("Увімкніть пару Steam Streaming Microphone або встановіть сумісний віртуальний кабель."));
+        if(audioEndpoints!=null && devices.Count==0)Cards.Children.Add(Text("Увімкніть пару Steam Streaming Microphone або встановіть сумісний віртуальний кабель."));
     }catch(Exception e){Cards.Children.Add(Text(e.Message));}
     Cards.Children.Add(Text("В OBS чи Discord виберіть Microphone (Steam Streaming Microphone) або CABLE Output для VB-CABLE."));
     Cards.Children.Add(ButtonFor("Скинути звук",()=>{m.Set(new());Render();}));

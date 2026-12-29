@@ -35,6 +35,15 @@ foreach($lib in 'avcodec-62','avutil-60','swresample-6'){
 }
 Copy-Item "$ff/docs/LICENSE.txt" out-winui/FFmpeg-LICENSE.txt -Force
 if (!(Test-Path out-winui/Camero.exe)){throw 'Missing WinUI binary'}
+$usbArchive='tools/aoa/libusb.7z'
+New-Item -ItemType Directory -Force tools/aoa|Out-Null
+if(!(Test-Path $usbArchive)){
+    Invoke-WebRequest 'https://github.com/libusb/libusb/releases/download/v1.0.29/libusb-1.0.29.7z' -OutFile $usbArchive
+}
+if((Get-FileHash $usbArchive).Hash -ne '964A38152CA9A104CD00EC8D2F0617B89CD814F9B635E29763C68563D951521D'){throw 'libusb checksum mismatch'}
+tar -xf $usbArchive -C tools/aoa VS2022/MS64/dll/libusb-1.0.dll
+if($LASTEXITCODE){throw 'libusb extraction failed'}
+Copy-Item tools/aoa/VS2022/MS64/dll/libusb-1.0.dll out-winui -Force
 if (!$ISCC) {
     $ISCC="$PSScriptRoot\tools\inno\tools\ISCC.exe"
     if(!(Test-Path $ISCC)){

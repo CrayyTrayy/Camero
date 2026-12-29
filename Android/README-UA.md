@@ -1,10 +1,10 @@
-# Camero для Android 1.0.10
+# Camero для Android 1.0.11
 
-Тестова версія для Android 10 і новіших. Для автоматичного визначення форматів потрібна Camero Studio 1.0.10 або новіша. [Завантажити Camero.apk](https://github.com/CrayyTrayy/Camero/releases/latest/download/Camero.apk).
+Тестова версія для Android 10 і новіших. Для автоматичного визначення форматів потрібна Camero Studio 1.0.11 або новіша. [Завантажити Camero.apk](https://github.com/CrayyTrayy/Camero/releases/latest/download/Camero.apk).
 
 1. Відкрийте Camero.apk на телефоні й установіть програму. AltStore не потрібен.
 2. Запустіть Camero Studio на Windows. Після підключення виберіть об’єктив і один із доступних форматів.
-3. Для прямого USB встановіть [Google Platform-Tools](https://developer.android.com/tools/releases/platform-tools) у PATH або розпакуйте папку platform-tools поруч із Camero.exe. На Android увімкніть налагодження USB, підключіть кабель даних і підтвердьте доступ для свого ПК. У Camero Studio виберіть USB або Авто. Підключайте один Android через USB.
+3. Для прямого USB встановіть [UsbDk x64](https://github.com/daynix/UsbDk/releases/tag/v1.00-22) на Windows. Підключіть телефон кабелем даних, виберіть **USB** у Camero Studio й дозвольте Camero доступ до USB-аксесуара на телефоні. Для першого підключення виберіть саме USB. Залиште телефон розблокованим.
 4. На телефоні відкрийте Camero, натисніть «Підключити» і звірте код. Прямий USB працює без USB-модема та Wi-Fi. Для підключення по мережі виберіть Wi-Fi у Windows. Режим USB-модема також доступний через Wi-Fi у Camero.
 5. В OBS або Discord виберіть Camero Camera. Для звуку увімкніть мікрофон у двох програмах і кабель на ПК. Для зупинки натисніть «Зупинити» на телефоні.
 

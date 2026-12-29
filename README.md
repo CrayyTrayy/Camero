@@ -17,9 +17,9 @@
 | --- | --- | --- |
 | Windows 10/11 x64 | [Інсталятор EXE](https://github.com/CrayyTrayy/Camero/releases/latest/download/Camero-Setup-x64.exe) | Встановіть Camero Studio разом із віртуальною камерою |
 | iPhone · iOS 17.4+ | [IPA для AltStore](https://github.com/CrayyTrayy/Camero/releases/latest/download/Camero-unsigned.ipa) | USB із драйверами Apple або локальна мережа Wi-Fi |
-| Android 10+ · тестова версія | [Застосунок APK](https://github.com/CrayyTrayy/Camero/releases/latest/download/Camero.apk) | Wi-Fi або [прямий USB через ADB](Android/README-UA.md) |
+| Android 10+ · тестова версія | [Застосунок APK](https://github.com/CrayyTrayy/Camero/releases/latest/download/Camero.apk) | Wi-Fi або [прямий USB через AOA](Android/README-UA.md) |
 
-1. Запустіть Camero на обох пристроях. На iPhone режим **Авто** надає пріоритет кабелю. Для прямого USB з Android потрібні Platform-Tools і налагодження USB. Для USB-модема виберіть Wi-Fi у Camero.
+1. Запустіть Camero на обох пристроях. На iPhone режим **Авто** надає пріоритет кабелю. Для прямого USB з Android потрібен UsbDk на Windows і дозвіл на USB-аксесуар на телефоні. Для USB-модема виберіть Wi-Fi у Camero.
 2. На телефоні натисніть **Підключити**, дозвольте доступ до камери й звірте код із ПК. Для передавання відео інтернет не потрібен.
 3. У Discord, OBS чи Zoom виберіть **Camero Camera**. Кнопка **↔** у нижній панелі віддзеркалює перегляд і віртуальну камеру.
 

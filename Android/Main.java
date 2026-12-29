@@ -107,7 +107,6 @@ public class Main extends Activity {
         }
     }catch(Exception ignored){}
  }
- @Override public void onDestroy(){writer.shutdownNow();super.onDestroy();}
  @Override public void onCreate(Bundle bundle){
     super.onCreate(bundle);
     LinearLayout root=column(0xff171717);
@@ -152,6 +151,7 @@ public class Main extends Activity {
  }
  @Override protected void onDestroy(){
     if(accessory!=null)accessory.close();
+    writer.shutdownNow();
     super.onDestroy();
  }
  @Override protected void onResume(){super.onResume();if(pendingStart){pendingStart=false;listen();}}

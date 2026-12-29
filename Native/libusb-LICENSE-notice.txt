@@ -1,0 +1,4 @@
+Camero dynamically links the unmodified official libusb 1.0.29 Windows x64 library under LGPL-2.1-or-later.
+Library and corresponding source: https://github.com/libusb/libusb/releases/tag/v1.0.29
+See libusb-LICENSE.txt for the license. Replacement of the library and reverse engineering to debug modifications are permitted.
+UsbDk is a separately installed driver from https://github.com/daynix/UsbDk/releases/tag/v1.00-22.

@@ -134,7 +134,7 @@ sealed class Link
     public async Task Run(int mode,string address,CancellationToken ct){
         mux=mode==2?"":"Пошук USB…";
         Network=mode==1?"":"Пошук Wi-Fi…";
-        var cable=mode==2?Task.CompletedTask:Task.WhenAll(USB(ct),AndroidCable(ct));
+        var cable=mode==2?Task.CompletedTask:Task.WhenAll(USB(ct),AndroidCable(mode==1,ct));
         var lan=mode==1?Task.CompletedTask:Wifi(address,mode==0,ct);
         try{await Task.WhenAll(cable,lan);}catch(OperationCanceledException) when(ct.IsCancellationRequested){}
     }
@@ -200,48 +200,34 @@ sealed class Link
             await Task.Delay(2000,ct);
         }
     }
-    async Task AndroidCable(CancellationToken ct)
+    async Task AndroidCable(bool explicitUsb,CancellationToken ct)
     {
         while(!ct.IsCancellationRequested){
-            if(!usb && matching==null){
-                string? adb=AndroidUsb.FindAdb();
-                if(adb==null)androidUsb="Android USB · потрібні Platform-Tools";
-                else{
-                    string? endpoint=null;
-                    try{
-                        if(await AndroidUsb.Command(adb,ct,"get-state")!="device"){
-                            androidUsb="Android USB · підключіть один телефон і підтвердьте налагодження";
-                        }else{
-                            string? value=await AndroidUsb.Command(adb,ct,"forward","tcp:0","tcp:18766");
-                            if(int.TryParse(value,out int port)&&port is >0 and <=65535){
-                                endpoint="tcp:"+port.ToString(System.Globalization.CultureInfo.InvariantCulture);
-                                androidUsb="Android USB · відкрийте Camero на телефоні";
-                                using var client=new TcpClient();
-                                await client.ConnectAsync(IPAddress.Loopback,port,ct);
-                                await Session(client,true,ct);
-                            }
-                        }
-                    }catch(Exception ex) when(!ct.IsCancellationRequested && (ex is IOException or SocketException or System.ComponentModel.Win32Exception or OperationCanceledException)){
-                        androidUsb="Android USB · очікування Camero";
-                    }finally{
-                        if(endpoint!=null){
-                            try{await AndroidUsb.Command(adb,CancellationToken.None,"forward","--remove",endpoint);}
-                            catch(Exception ex) when(ex is IOException or System.ComponentModel.Win32Exception or OperationCanceledException){}
-                        }
+#if !CABLE_LAB
+            if(!usb&&matching==null){
+                try{
+                    using var cable=new AndroidUsb();
+                    androidUsb="Android USB · очікування дозволу на телефоні";
+                    if(cable.Open(explicitUsb,ct)){
+                        await cable.Bridge((client,token)=>Session(client,true,token,usbAccessory:true),ct);
+                    }else if(!explicitUsb){
+                        androidUsb="Android USB · для першого підключення виберіть USB";
                     }
+                }catch(Exception ex) when(ex is IOException or DllNotFoundException or BadImageFormatException or EntryPointNotFoundException){
+                    androidUsb=ex is IOException?ex.Message:"Android USB · відсутня бібліотека libusb";
                 }
             }
-            await Task.Delay(1800,ct);
+#endif
+            await Task.Delay(1500,ct);
         }
     }
-
-    async Task Session(TcpClient c,bool wired,CancellationToken shutdown)
+    async Task Session(TcpClient c,bool wired,CancellationToken shutdown,bool usbAccessory=false)
     {
         using var lifetime=CancellationTokenSource.CreateLinkedTokenSource(shutdown);
         var ct=lifetime.Token;
         using(c)try{
             c.NoDelay=true;
-            using var auth=CancellationTokenSource.CreateLinkedTokenSource(ct);auth.CancelAfter(4000);
+            using var auth=CancellationTokenSource.CreateLinkedTokenSource(ct);auth.CancelAfter(usbAccessory?45000:4000);
             lock(gate){
                 if(shutdown.IsCancellationRequested||active!=null&&(!wired||usb))return;
                 if(matching!=null)return;
