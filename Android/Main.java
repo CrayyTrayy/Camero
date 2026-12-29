@@ -144,11 +144,21 @@ public class Main extends Activity {
     if(checkSelfPermission(RECORD_AUDIO)!=0){audio=false;edit("mic",false);}
     if(visible)listen();else pendingStart=true;
  }
+ AccessoryLink accessory;
  boolean pendingStart;
+ @Override protected void onNewIntent(android.content.Intent intent){
+    super.onNewIntent(intent);
+    if(accessory!=null)accessory.connect();
+ }
+ @Override protected void onDestroy(){
+    if(accessory!=null)accessory.close();
+    super.onDestroy();
+ }
  @Override protected void onResume(){super.onResume();if(pendingStart){pendingStart=false;listen();}}
  @Override protected void onStart(){super.onStart();visible=true;}
  @Override protected void onStop(){visible=false;stop();super.onStop();}
  void stop(){
+    if(accessory!=null)accessory.stop();
     ServerSocket old=server;server=null;active=null;mark.setVisibility(View.VISIBLE);
     if(discovery!=null)discovery.close();
     if(multicast!=null&&multicast.isHeld())multicast.release();
@@ -170,6 +180,8 @@ public class Main extends Activity {
         }catch(Exception ignored){}
         new Thread(()->discover(s),"Camero discovery").start();
         new Thread(()->accept(s),"Camero LAN").start();
+        if(accessory==null)accessory=new AccessoryLink(this);
+        accessory.connect();
         nsd=(NsdManager)getSystemService(NSD_SERVICE);NsdServiceInfo info=new NsdServiceInfo();
         info.setServiceName("Camero Android");info.setServiceType("_camero4._tcp.");info.setPort(18766);
         ad=new NsdManager.RegistrationListener(){
