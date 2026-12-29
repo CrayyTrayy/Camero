@@ -17,6 +17,11 @@ final class Stream implements AutoCloseable {
  volatile boolean closed; volatile JSONObject desired;
  CameraDevice camera; CameraCaptureSession session;MediaCodec encoder; Surface input,view;
  CameraCharacteristics chars;CameraCaptureSession.StateCallback callback;
+ long firstStamp,lastStamp;int samples;
+ Range<Integer> target(){
+    return Arrays.stream(chars.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES))
+        .min(Comparator.comparingInt(r->Math.abs(r.getUpper()-fps)*100+Math.abs(r.getLower()-fps))).get();
+ }
  int width,height,fps,sensor;boolean front;String lens="";
  long busyUntil;int bitrate;byte[] config=new byte[0];long tick;int frames;boolean micRequested;volatile AudioRecord recorder;
  final Modes modes;
@@ -73,13 +78,26 @@ final class Stream implements AutoCloseable {
                 if(size==null)size=Arrays.stream(map.getOutputSizes(SurfaceTexture.class))
                     .min(Comparator.comparingInt(s->Math.abs(s.getWidth()-1280)+Math.abs(s.getHeight()-720))).get();
                 texture.setDefaultBufferSize(size.getWidth(),size.getHeight());view=new Surface(texture);
-                d.createCaptureSession(Arrays.asList(input,view),new CameraCaptureSession.StateCallback(){
+                CameraCaptureSession.StateCallback ready=new CameraCaptureSession.StateCallback(){
                     public void onConfigured(CameraCaptureSession cs){
                         if(closed||gen!=generation){cs.close();return;}
                         session=cs;try{apply();tick=SystemClock.elapsedRealtime();frames=0;handler.post(drain);}catch(Exception e){fail(e);}
                     }
                     public void onConfigureFailed(CameraCaptureSession cs){if(gen==generation)fail(new IllegalArgumentException());}
-                },handler);
+                };
+                // Some HALs choose the sensor mode at session creation.
+                if(fps==60&&target().getUpper()==60){
+                    try{
+                        SessionConfiguration cfg=new SessionConfiguration(SessionConfiguration.SESSION_REGULAR,
+                            Arrays.asList(new OutputConfiguration(input),new OutputConfiguration(view)),handler::post,ready);
+                        CaptureRequest.Builder initial=d.createCaptureRequest(CameraDevice.TEMPLATE_RECORD);
+                        initial.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE,target());
+                        cfg.setSessionParameters(initial.build());
+                        d.createCaptureSession(cfg);
+                        return;
+                    }catch(IllegalArgumentException|UnsupportedOperationException ignored){}
+                }
+                d.createCaptureSession(Arrays.asList(input,view),ready,handler);
             }catch(Exception e){fail(e);}
         }
         public void onDisconnected(CameraDevice d){d.close();if(gen==generation)disconnect();}
@@ -91,8 +109,11 @@ final class Stream implements AutoCloseable {
  void apply()throws Exception{
     CaptureRequest.Builder b=camera.createCaptureRequest(CameraDevice.TEMPLATE_RECORD);
     b.addTarget(input);b.addTarget(view);
-    Range<Integer> range=Arrays.stream(chars.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES))
-        .min(Comparator.comparingInt(r->Math.abs(r.getUpper()-fps)*100+Math.abs(r.getLower()-fps))).get();
+    Range<Integer> range=target();
+    if(fps==60){
+        b.set(CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE,0);
+        b.set(CaptureRequest.CONTROL_AE_MODE,CaptureRequest.CONTROL_AE_MODE_ON);
+    }
     b.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE,range);
     int[] modes=chars.get(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES);
     Float near=chars.get(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE);
@@ -107,7 +128,13 @@ final class Stream implements AutoCloseable {
     double zoom=auto("zoom")?1:Math.max(1,Math.min(chars.get(CameraCharacteristics.SCALER_AVAILABLE_MAX_DIGITAL_ZOOM),desired.optDouble("zoom",1)));
     int dx=(int)((r.width()-r.width()/zoom)/2),dy=(int)((r.height()-r.height()/zoom)/2);
     b.set(CaptureRequest.SCALER_CROP_REGION,new Rect(r.left+dx,r.top+dy,r.right-dx,r.bottom-dy));
-    session.setRepeatingRequest(b.build(),null,handler);
+    session.setRepeatingRequest(b.build(),new CameraCaptureSession.CaptureCallback(){
+        public void onCaptureStarted(CameraCaptureSession s,CaptureRequest req,long timestamp,long number){
+            if(s!=session||timestamp<=lastStamp)return;
+            if(firstStamp==0)firstStamp=timestamp;else samples++;
+            lastStamp=timestamp;
+        }
+    },handler);
     if(rate()!=bitrate){bitrate=rate();Bundle p=new Bundle();p.putInt(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE,bitrate);encoder.setParameters(p);}
     micRequested=desired.optBoolean("mic",true);
     audio();
@@ -142,10 +169,16 @@ final class Stream implements AutoCloseable {
                 }
                 int screen=app.getWindowManager().getDefaultDisplay().getRotation()*90;
                 int rotation=(sensor+(front?screen:-screen)+360)%360;
-                JSONObject j=new JSONObject().put("android",1).put("capture",frames*1000.0/(now-tick)).put("rotation",rotation).put("bitrate",bitrate/1e6);
+                double sensorRate=lastStamp>firstStamp?samples*1e9/(lastStamp-firstStamp):0;
+                double encoded=frames*1000.0/(now-tick);
+                samples=0;firstStamp=lastStamp;
+                JSONObject j=new JSONObject().put("android",1).put("capture",sensorRate).put("encoded",encoded).put("rotation",rotation).put("bitrate",bitrate/1e6);
+                String stats="Запит "+fps+" · камера "+Math.round(sensorRate)+" · кодер "+Math.round(encoded)+" к/с";
                 frames=0;tick=now;
                 wire.send(Wire.join(new byte[]{8},j.toString().getBytes(StandardCharsets.UTF_8)));
                 app.runOnUiThread(()->{
+                    if(closed||app.client!=wire.socket)return;
+                    app.stats.setText(stats);
                     TextureView t=app.preview;float w=t.getWidth(),h=t.getHeight();if(w<=0||h<=0)return;
                     float aspect=rotation%180==0?16f/9:9f/16;
                     Matrix m=new Matrix();m.setRotate(-screen,w/2,h/2);
@@ -176,7 +209,7 @@ final class Stream implements AutoCloseable {
  }
  void stopAudio(){AudioRecord a=recorder;recorder=null;if(a!=null){try{a.stop();}catch(Exception ignored){}a.release();}}
  void release(){
-    generation++;handler.removeCallbacks(drain);stopAudio();
+    generation++;firstStamp=lastStamp=0;samples=0;handler.removeCallbacks(drain);stopAudio();
     if(session!=null)session.close();session=null;
     if(camera!=null)camera.close();camera=null;
     if(encoder!=null)encoder.release();encoder=null;

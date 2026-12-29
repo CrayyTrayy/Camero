@@ -17,6 +17,14 @@ import static android.Manifest.permission.*;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 public class Main extends Activity {
+ TextView stats,usbLog;
+ final ArrayDeque<String> history=new ArrayDeque<>();
+ void trace(String line){
+    if(isDestroyed())return;
+    String time=new java.text.SimpleDateFormat("HH:mm:ss",Locale.ROOT).format(new Date());
+    if(history.size()>=16)history.removeFirst();
+    history.addLast(time+"  "+line);usbLog.setText(String.join("\n",history));
+ }
  TextView state,addresses; Button start,mic;TextureView preview;
  volatile ServerSocket server;volatile Socket client;volatile boolean audio=true;
  NsdManager nsd;NsdManager.RegistrationListener ad;
@@ -120,6 +128,12 @@ public class Main extends Activity {
     group(config,"Об’єктив","lens",new String[]{"Основна","Надширока","Передня"},new String[]{"back","wide","front"});
     mic=button("Мікрофон · увімкнено",orange);config.addView(mic,new LinearLayout.LayoutParams(-1,dp(48)));
     stack.addView(label("USB: виберіть USB на ПК й дозвольте доступ до аксесуара. Wi-Fi: підключіть обидва пристрої до однієї мережі. Якщо код не з’являється, введіть IP телефона в Camero Studio → Підключення.",13));
+    stats=label("",13);connect.addView(stats);
+    usbLog=label("USB · ще немає подій",13);usbLog.setTextIsSelectable(true);
+    Button usbDetails=button("Діагностика USB",0xffc5c5c5);
+    stack.addView(usbDetails);stack.addView(usbLog);usbLog.setVisibility(View.GONE);
+    usbDetails.setOnClickListener(v->usbLog.setVisibility(usbLog.getVisibility()==View.GONE?View.VISIBLE:View.GONE));
+    new Updates(this,stack);
     setContentView(root);
     try{params=new JSONObject("{\"height\":1080,\"fps\":30,\"lens\":\"back\",\"mic\":true}");}catch(Exception ignored){}
     refresh();
@@ -148,7 +162,7 @@ public class Main extends Activity {
  @Override protected void onStart(){super.onStart();visible=true;}
  @Override protected void onStop(){visible=false;stop();super.onStop();}
  void stop(){
-    if(accessory!=null)accessory.stop();
+    stats.setText("");if(accessory!=null)accessory.stop();
     ServerSocket old=server;server=null;active=null;mark.setVisibility(View.VISIBLE);
     if(discovery!=null)discovery.close();
     if(multicast!=null&&multicast.isHeld())multicast.release();
@@ -194,7 +208,10 @@ public class Main extends Activity {
         try(Socket c=s.accept()){
             if(server!=s)return;
             client=c;if(!c.getInetAddress().isSiteLocalAddress()&&!c.getInetAddress().isLoopbackAddress())continue;
+            boolean usb=c.getInetAddress().isLoopbackAddress();
+            if(usb)runOnUiThread(()->trace("USB · локальний канал відкрито"));
             Wire wire=new Wire(c);String code=wire.pair();
+            if(usb)runOnUiThread(()->trace("USB · обмін ключами завершено"));
             if(!Arrays.equals(trusted,wire.peer)){
             CountDownLatch latch=new CountDownLatch(1);AtomicBoolean ok=new AtomicBoolean();
             runOnUiThread(()->{
@@ -204,7 +221,7 @@ public class Main extends Activity {
             });
             if(!latch.await(38,TimeUnit.SECONDS)||!ok.get()||server!=s)continue;
             }
-            wire.confirm();
+            wire.confirm();if(usb)runOnUiThread(()->trace("USB · ПК підтверджено"));
             if(server!=s)return;
             trusted=wire.peer.clone();
             runOnUiThread(()->{if(client==c&&server==s){preview.setAlpha(1);state.setText("Підключено · запуск камери");}});

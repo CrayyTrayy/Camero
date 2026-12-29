@@ -41,7 +41,9 @@ final class AccessoryLink implements AutoCloseable {
     private final android.os.Handler handler=new android.os.Handler(android.os.Looper.getMainLooper());
     private final Runnable probe=this::connect;
     private boolean denied,closed;
+    private String previous="";
     private void status(String text){
+        if(!previous.equals(text)){activity.trace(text);previous=text;}
         if(activity.server!=null&&activity.active==null)activity.addresses.setText("USB · "+text);
     }
     void connect(){
@@ -49,7 +51,10 @@ final class AccessoryLink implements AutoCloseable {
         if(closed||activity.server==null||manager==null||pipe!=null)return;
         try{
             UsbAccessory[] list=manager.getAccessoryList();
-            if(list==null||list.length==0){denied=false;return;}
+            if(list==null||list.length==0){
+                if(!previous.equals("AOA не виявлено")){previous="AOA не виявлено";activity.trace(previous);}
+                denied=false;return;
+            }
             for(UsbAccessory a:list){
                 if(!"Camero".equals(a.getManufacturer())||!"Camero Studio".equals(a.getModel()))continue;
                 if(!manager.hasPermission(a)){
@@ -58,7 +63,7 @@ final class AccessoryLink implements AutoCloseable {
                         Intent intent=new Intent(permissionAction).setPackage(activity.getPackageName());
                         PendingIntent callback=PendingIntent.getBroadcast(activity,0,intent,
                             PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
-                        permissionPending=true;
+                        activity.trace("Запит дозволу Android");permissionPending=true;
                         manager.requestPermission(a,callback);
                     }
                     status("підтвердьте доступ до аксесуара");
@@ -75,7 +80,7 @@ final class AccessoryLink implements AutoCloseable {
                     handler.post(()->{
                         if(pipe!=started)return;
                         pipe=null;
-                        status("відновлення зв’язку");
+                        status("відновлення зв’язку · "+started.result);
                         handler.postDelayed(probe,900);
                     });
                 },"Camero USB").start();
@@ -105,6 +110,7 @@ final class AccessoryLink implements AutoCloseable {
 
     private static final class Pipe implements AutoCloseable {
         private final ParcelFileDescriptor descriptor;
+        volatile String result="канал закрито";
         private final Socket socket=new Socket();
         Pipe(ParcelFileDescriptor descriptor){this.descriptor=descriptor;}
         void run(){
@@ -115,7 +121,7 @@ final class AccessoryLink implements AutoCloseable {
                 FileOutputStream out=new FileOutputStream(descriptor.getFileDescriptor());
                 new Thread(()->copyAndClose(in,output()),"Camero USB input").start();
                 copyAndClose(socket.getInputStream(),out);
-            }catch(IOException ignored){}finally{close();}
+            }catch(IOException ex){result=ex.getClass().getSimpleName();}finally{close();}
         }
         private OutputStream output(){
             try{return socket.getOutputStream();}
@@ -128,7 +134,7 @@ final class AccessoryLink implements AutoCloseable {
                 for(int count;(count=in.read(buffer))>=0;){
                     if(count>0)out.write(buffer,0,count);
                 }
-            }catch(IOException ignored){}finally{close();}
+            }catch(IOException ex){result=ex.getClass().getSimpleName();}finally{close();}
         }
         public void close(){
             try{socket.close();}catch(IOException ignored){}
