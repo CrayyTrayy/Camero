@@ -10,10 +10,13 @@ public sealed partial class MainWindow {
     static readonly HttpClient github=new(){Timeout=TimeSpan.FromMinutes(6)};
     static readonly string disabled=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Camero","no-update-check");
     static readonly Version current=typeof(MainWindow).Assembly.GetName().Version!;
-    record ReleaseInfo(string Tag,string Notes,long Bytes,string Digest);
+    record ReleaseInfo(string Tag,string Notes,long Bytes,string Digest,int Build){
+        public string Label=>Build>0?$"{Tag} · збірка {Build}":Tag;
+    }
+    static string Installed=>$"Camero {current.ToString(3)} · збірка {current.Revision}";
     ReleaseInfo? pending;
     bool updating,exited;
-    string updateMessage="Camero "+current.ToString(3);
+    string updateMessage=Installed;
     TextBlock? updateText;
     void StatusUpdate(string message){
         updateMessage=message;
@@ -23,8 +26,8 @@ public sealed partial class MainWindow {
         var group=new StackPanel{Spacing=9};
         updateText=Text(updateMessage);group.Children.Add(updateText);
         if(pending is {} info){
-            group.Children.Add(Text(System.Text.RegularExpressions.Regex.Replace(info.Notes,"<!-- android-build:[0-9]+ -->","").Trim()));
-            group.Children.Add(ButtonFor("Оновити до "+info.Tag,()=>DownloadSetup(info),"Завантажити та запустити інсталятор",true));
+            group.Children.Add(Text(System.Text.RegularExpressions.Regex.Replace(info.Notes,"<!-- (?:android|windows)-build:[0-9]+ -->","").Trim()));
+            group.Children.Add(ButtonFor("Оновити до "+info.Label,()=>DownloadSetup(info),"Завантажити та запустити інсталятор",true));
         }
         group.Children.Add(ButtonFor("Перевірити оновлення",()=>CheckRelease(false)));
         group.Children.Add(ButtonFor("Автоперевірка · "+(File.Exists(disabled)?"ні":"так"),()=>{
@@ -36,9 +39,16 @@ public sealed partial class MainWindow {
         }));
         Cards.Children.Add(Card(group));
     }
-    internal static async Task<(string Tag,string Notes,long Bytes,string Digest)?> Latest(Version installed){
+    internal static Version ReleaseVersion(string tag,string notes){
+        var marker=System.Text.RegularExpressions.Regex.Match(notes,@"<!--\s*windows-build:([0-9]+)\s*-->");
+        int build=marker.Success?int.Parse(marker.Groups[1].Value):0;
+        if(build>65534)throw new InvalidDataException();
+        return Version.Parse(tag[1..]+"."+build);
+    }
+    internal static async Task<(string Tag,string Notes,long Bytes,string Digest,int Build)?> Latest(Version installed){
         using var request=new HttpRequestMessage(HttpMethod.Get,"https://api.github.com/repos/"+Repository+"/releases/latest");
         request.Headers.UserAgent.ParseAdd("Camero-Windows/1");
+        request.Headers.CacheControl=new System.Net.Http.Headers.CacheControlHeaderValue{NoCache=true};
         using var limit=new CancellationTokenSource(TimeSpan.FromSeconds(15));
         using var response=await github.SendAsync(request,limit.Token);
         response.EnsureSuccessStatusCode();
@@ -47,13 +57,15 @@ public sealed partial class MainWindow {
         string tag=root.GetProperty("tag_name").GetString()!;
         if(root.GetProperty("draft").GetBoolean()||root.GetProperty("prerelease").GetBoolean()||
            !System.Text.RegularExpressions.Regex.IsMatch(tag,@"^v\d+\.\d+\.\d+$"))throw new InvalidDataException();
-        if(Version.Parse(tag[1..])<=installed)return null;
+        string notes=root.GetProperty("body").GetString()??"";
+        var version=ReleaseVersion(tag,notes);
+        if(version<=installed)return null;
         var asset=root.GetProperty("assets").EnumerateArray().Single(a=>a.GetProperty("name").GetString()==InstallerName);
         long size=asset.GetProperty("size").GetInt64();
         string digest=asset.GetProperty("digest").GetString()!;
         if(size<=0||size>500000000||asset.GetProperty("state").GetString()!="uploaded"||
            !System.Text.RegularExpressions.Regex.IsMatch(digest,"^sha256:[a-f0-9]{64}$"))throw new InvalidDataException();
-        return(tag,root.GetProperty("body").GetString()??"",size,digest[7..]);
+        return(tag,notes,size,digest[7..],version.Revision);
     }
     async void CheckRelease(bool automatic){
         if(updating||exited||(automatic&&File.Exists(disabled)))return;
@@ -61,8 +73,8 @@ public sealed partial class MainWindow {
         try{
             var item=await Latest(current);
             if(exited)return;
-            pending=item is {} r?new(r.Tag,r.Notes,r.Bytes,r.Digest):null;
-            StatusUpdate(pending==null?"Версія "+current.ToString(3)+" актуальна":"Доступне оновлення "+pending.Tag);
+            pending=item is {} r?new(r.Tag,r.Notes,r.Bytes,r.Digest,r.Build):null;
+            StatusUpdate(pending==null?Installed+" · актуальна":"Доступне оновлення "+pending.Label);
             if(pending!=null)Title="Camero Studio · "+updateMessage;
         }catch(Exception){StatusUpdate("Не вдалося перевірити оновлення. Перевірте доступ до GitHub.");}
         finally{updating=false;if(!exited&&section==3)Render();}

@@ -27,6 +27,9 @@ try {
 } finally {Pop-Location}
 dotnet publish Windows/Camero.csproj -r win-x64 -c Release --self-contained -p:PublishSingleFile=false -o out-winui
 if($LASTEXITCODE){throw 'Windows publish failed'}
+$project=([xml](Get-Content Windows/Camero.csproj -Raw)).Project.PropertyGroup
+$expected="$($project.Version).$($project.WindowsBuild)"
+if([Reflection.AssemblyName]::GetAssemblyName((Resolve-Path out-winui/Camero.dll).Path).Version.ToString() -ne $expected){throw 'Incorrect Windows build number'}
 $bin='Windows/bin/Release/net10.0-windows10.0.19041.0/win-x64'
 Copy-Item "$bin/Camero.pri","$bin/App.xbf","$bin/MainWindow.xbf" out-winui -Force
 Copy-Item Native/CameroCamera.dll,Native/CameroDecode.dll out-winui -Force
