@@ -1,6 +1,7 @@
 ﻿[Setup]
 SetupIconFile=..\Windows\Camero.ico
 AppId=CameroStudioDesktop
+AppMutex=Local\Camero.Studio.3d4419d6
 AppName=Camero Studio
 AppVersion=1.0.13
 DefaultDirName={autopf}\Camero

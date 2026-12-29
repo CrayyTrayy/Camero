@@ -71,6 +71,8 @@ public sealed partial class MainWindow:Window {
     }catch(Exception ex){driverMessage="Не вдалося встановити VB-CABLE. "+ex.Message;}
     finally{installing=false;if(section==4)Render();}
  }
+ readonly Tray tray;
+ internal void RestoreExisting(){if(!exited){tray.Restore();Activate();}}
  public MainWindow(){
     if(Environment.GetCommandLineArgs().Contains("--mic-setup"))section=4;
     InitializeComponent();AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory,"Camero.ico"));ExtendsContentIntoTitleBar=true;SetTitleBar(TitleBar);
@@ -95,7 +97,7 @@ public sealed partial class MainWindow:Window {
         Left.Visibility=e.NewSize.Width<910?Visibility.Collapsed:Visibility.Visible;
     };
     vm.Restart();if(!Environment.GetCommandLineArgs().Contains("--screens"))vm.Connect();Render();timer.Tick+=(_,_)=>Tick();timer.Start();vm.OnFrame=Present;if(section==4)ScanAudio();
-    var tray=new Tray(this);
+    tray=new Tray(this);
     if(!Environment.GetCommandLineArgs().Contains("--screens"))CheckRelease(true);
     Closed+= (_,_)=>{exited=true;tray.Dispose();vm.OnFrame=null;timer.Stop();vm.Dispose();};
  }

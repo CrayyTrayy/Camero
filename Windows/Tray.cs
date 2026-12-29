@@ -38,7 +38,7 @@ sealed class Tray:IDisposable {
     var d=new Data{size=(uint)Marshal.SizeOf<Data>(),hwnd=hwnd,id=1,flags=7,message=Callback,icon=icon,tip="Camero Studio · Відкрити",info="",title=""};
     return Shell_NotifyIcon(op,ref d);
  }
- void Restore(){
+ internal void Restore(){
     if(added)Notify(2);added=false;ShowWindow(hwnd,9);SetForegroundWindow(hwnd);
  }
  nint OnMessage(nint h,uint m,nuint w,nint l,nuint id,nuint data){
