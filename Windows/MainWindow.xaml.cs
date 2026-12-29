@@ -127,7 +127,11 @@ public sealed partial class MainWindow:Window {
     vm.link.ModeBits=(1<<2)|(1<<3)|(1<<4)|(1<<12);
     section=3;Render();
     Button Option(int row,int col)=>(Button)((StackPanel)((StackPanel)((Border)Cards.Children[row]).Child).Children[1]).Children[col];
-    for(int row=0;row<3;row++)
+    if(Option(0,1).Visibility!=Visibility.Collapsed||Option(0,0).Visibility!=Visibility.Visible||Option(0,2).Visibility!=Visibility.Visible)throw new Exception("Lens availability");
+    vm.S.lens="wide";vm.S.height=1080;vm.S.fps=60;
+    if(!vm.FitLens()||vm.S.lens!="back"||vm.S.height!=1080||vm.S.fps!=60)throw new Exception("Lens fallback");
+    await Press(Option(2,0));
+    for(int row=1;row<3;row++)
         for(int col=0;col<(row==2?2:3);col++)
             if(Option(row,col).Visibility!=Visibility.Visible)throw new Exception("Missing mode");
     await Press(Option(1,2));
@@ -135,7 +139,7 @@ public sealed partial class MainWindow:Window {
     await Press(Option(0,2));
     if(vm.S.height!=2160||vm.S.fps!=60||vm.S.lens!="front")throw new Exception("Manual mode overridden");
     vm.link.ModeBits=-1;vm.S=new();vm.Restart();section=0;Render();
-    log.Add("Fixed options and manual front 4K60 request OK");
+    log.Add("Lens filtering, fallback without FPS/size change and manual front 4K60 request OK");
     for(int i=0;i<7;i++){
         var pair=(Grid)Cards.Children[i/2];
         var card=(Grid)((Border)pair.Children[i%2]).Child;
@@ -340,7 +344,7 @@ public sealed partial class MainWindow:Window {
  }
  void CameraChoices(){
     var refresh=new List<Action>();
-    void Group(string title,string[] labels,Func<int,bool> active,Action<int> set){
+    void Group(string title,string[] labels,Func<int,bool> active,Action<int> set,bool lensesOnly=false){
         var stack=new StackPanel{Spacing=12};stack.Children.Add(Text(title,17));var row=Row();
         for(int n=0;n<labels.Length;n++){
             int i=n;
@@ -351,12 +355,13 @@ public sealed partial class MainWindow:Window {
             });
             button.Padding=new Thickness(10,9,10,9);row.Children.Add(button);
             refresh.Add(()=>{
+                if(lensesOnly)button.Visibility=(vm.link.AvailableLenses&(1<<i))!=0?Visibility.Visible:Visibility.Collapsed;
                 button.Background=active(i)?orange:light;
             });
         }
         stack.Children.Add(row);Cards.Children.Add(Card(stack));
     }
-    Group("Об’єктив",lenses,i=>vm.S.lens==CameraModes.Lenses[i],i=>vm.S.lens=CameraModes.Lenses[i]);
+    Group("Об’єктив",lenses,i=>vm.S.lens==CameraModes.Lenses[i],i=>vm.S.lens=CameraModes.Lenses[i],true);
     Group("Роздільність",["720p","1080p","4K"],i=>vm.S.height==CameraModes.Heights[i],i=>vm.S.height=CameraModes.Heights[i]);
     Group("Кадри за секунду",["30","60"],i=>vm.S.fps==CameraModes.Rates[i],i=>vm.S.fps=CameraModes.Rates[i]);
     foreach(var update in refresh)update();

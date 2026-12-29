@@ -69,6 +69,11 @@ sealed class StudioViewModel:IDisposable {
     link.Audio=b=>{if(S.mic)Mic.Receive(b);};
     link.AudioStop=Mic.Stop;
     link.Media=Write;
+    link.LensesChanged+=()=>ui.TryEnqueue(()=>{
+        if(closed)return;
+        if(FitLens())Apply();
+        Refresh?.Invoke();
+    });
     link.Remote=data=>ui.TryEnqueue(()=>{
         try{var next=JsonSerializer.Deserialize<Settings>(data);
          if(next==null||next.autoKeys==null||next.height is not (720 or 1080 or 2160)||next.fps is not (30 or 60))return;
@@ -89,7 +94,15 @@ sealed class StudioViewModel:IDisposable {
     }catch(Exception e){issue=e.Message;}
  }
  readonly DeferredWrite preferences=new();
+ public bool FitLens(){
+    int available=link.AvailableLenses;
+    int index=Array.IndexOf(CameraModes.Lenses,S.lens);
+    if(index>=0&&(available&(1<<index))!=0)return false;
+    S.lens=(available&1)!=0?"back":(available&2)!=0?"wide":"front";
+    return true;
+ }
  public void Apply(){
+    FitLens();
     if(!S.mic)Mic.Stop();
     link.Control(JsonSerializer.SerializeToUtf8Bytes(S));
     SavePreferences();
@@ -108,7 +121,7 @@ sealed class StudioViewModel:IDisposable {
  int revision;
  bool closed;
  public async void Restart(){
-    Modes.Fit(S);
+    Modes.Fit(S);FitLens();
     if(closed)return;
     var ticket=++revision;
     if(output!=null && (!Enabled || height!=S.height || sourceFps!=S.fps || outFast!=Fast || outHeight!=S.height || outFps!=S.fps)){

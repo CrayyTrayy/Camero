@@ -111,7 +111,22 @@ sealed class Link
     public long Bytes;
     public int Received;
     public volatile int ModeBits=-1;
-    void SetModes(int value){ModeBits=value;}
+    volatile int explicitLenses;
+    public event Action? LensesChanged;
+    public int AvailableLenses {
+        get{
+            int known=explicitLenses,bits=ModeBits;
+            if(known!=0)return known;
+            if(bits<=0)return 7;
+            return ((bits&63)!=0?1:0)|((bits&4032)!=0?2:0)|((bits&258048)!=0?4:0);
+        }
+    }
+    void SetModes(int value){
+        int previous=AvailableLenses;
+        if(value<0)explicitLenses=0;
+        ModeBits=value;
+        if(previous!=AvailableLenses)LensesChanged?.Invoke();
+    }
     public int Latency=>rtt;
     public string Connected=>active==null?"":usb?"USB":"Wi-Fi";
     volatile string androidUsb="";
@@ -286,6 +301,13 @@ sealed class Link
                     using var deadline=CancellationTokenSource.CreateLinkedTokenSource(ct);deadline.CancelAfter(15000);
                     byte[] data=await wire.Read(deadline.Token);
                     if(data[0]==5&&data.Length==9)rtt=(int)(Environment.TickCount64-BitConverter.ToInt64(data,1));
+                    else if(data[0]==13&&data.Length==2&&data[1] is >0 and <=7){
+                        lock(gate)if(active==c){
+                            int previous=AvailableLenses;
+                            explicitLenses=data[1];
+                            if(previous!=AvailableLenses)LensesChanged?.Invoke();
+                        }
+                    }
                     else if(data[0]==12&&data.Length is >=2 and <=7){
                         if(int.TryParse(Encoding.ASCII.GetString(data,1,data.Length-1),System.Globalization.NumberStyles.None,System.Globalization.CultureInfo.InvariantCulture,out int mask)&&mask<262144){
                             lock(gate){if(active==c)SetModes(mask);}
