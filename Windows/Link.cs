@@ -115,6 +115,19 @@ sealed class Link
     public int Latency=>rtt;
     public string Connected=>active==null?"":usb?"USB":"Wi-Fi";
     volatile string androidUsb="";
+    readonly Queue<string> usbHistory=new();
+    volatile string usbLog="USB · ще немає подій";
+    public string UsbLog=>usbLog;
+    string previousUsb="";
+    void TraceUsb(string message){
+        lock(usbHistory){
+            if(message==previousUsb)return;
+            previousUsb=message;
+            if(usbHistory.Count>=18)usbHistory.Dequeue();
+            usbHistory.Enqueue($"{DateTime.Now:HH:mm:ss}  {message}");
+            usbLog=string.Join("\n",usbHistory);
+        }
+    }
     public string Message=>mux+"  "+androidUsb+"  "+Network;
     public volatile string Network="";
     public volatile string Address="";
@@ -205,9 +218,10 @@ sealed class Link
 #if !CABLE_LAB
             if(!usb&&matching==null){
                 try{
-                    using var cable=new AndroidUsb();
+                    using var cable=new AndroidUsb(TraceUsb);
                     if(cable.Open(explicitUsb,ct)){
                         androidUsb="Android USB · AOA відкрито, натисніть «Підключити» на телефоні";
+                        TraceUsb(androidUsb);
                         await cable.Bridge((client,token)=>Session(client,true,token,usbAccessory:true),ct);
                     }else if(explicitUsb){
                         androidUsb="Android USB · "+cable.Status;
@@ -217,6 +231,7 @@ sealed class Link
                 }catch(Exception ex) when(ex is IOException or DllNotFoundException or BadImageFormatException or EntryPointNotFoundException){
                     androidUsb=ex is IOException?ex.Message:"Android USB · відсутня бібліотека libusb";
                 }
+                TraceUsb(androidUsb);
             }
 #endif
             await Task.Delay(1500,ct);
@@ -235,10 +250,13 @@ sealed class Link
                 matching=c;
             }
             using var stop=shutdown.Register(c.Close);
+            if(usbAccessory)TraceUsb("Очікування ключа телефона");
             var master=await Pair(c.GetStream(),auth.Token);
+            if(usbAccessory)TraceUsb("Очікування підтвердження коду");
             auth.CancelAfter(45000);
             using var wire=new Wire(c.GetStream(),master);
             await wire.Handshake(auth.Token);
+            if(usbAccessory)TraceUsb("USB · сеанс підтверджено");
 
             lock(gate){
                 if(matching==c){Match="";matching=null;}
@@ -287,7 +305,7 @@ sealed class Link
                     }
                 }
             }finally{lifetime.Cancel();try{await outgoing;}catch{}}
-        }catch(Exception e) when(e is IOException or CryptographicException or SocketException or OperationCanceledException or ObjectDisposedException or InvalidDataException or ArgumentException){}
+        }catch(Exception e) when(e is IOException or CryptographicException or SocketException or OperationCanceledException or ObjectDisposedException or InvalidDataException or ArgumentException){if(usbAccessory)TraceUsb("Сеанс завершено · "+e.GetType().Name);}
         finally{lock(gate){
             if(matching==c){Match="";matching=null;}
             if(active==c){active=null;SetModes(-1);AudioStop?.Invoke();Live=new();usb=false;rtt=-1;Report="";Address="";}

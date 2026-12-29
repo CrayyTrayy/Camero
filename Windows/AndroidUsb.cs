@@ -13,8 +13,10 @@ sealed class AndroidUsb : IDisposable
     int claimed=-1;
     byte input,output;
 
-    public AndroidUsb()
+    readonly Action<string> trace;
+    public AndroidUsb(Action<string> log)
     {
+        trace=log;
         if(libusb_init(out context)!=0)throw new IOException("Camero не вдалося відкрити USB.");
         if(libusb_set_option(context,UsbDkBackend)!=0){
             Dispose();
@@ -38,8 +40,10 @@ sealed class AndroidUsb : IDisposable
                     int product=descriptor[10]|descriptor[11]<<8;
                     bool accessory=vendor==Google&&product is 0x2d00 or 0x2d01;
                     if(pass==0?!accessory:accessory||!phoneVendors.Contains(vendor)||descriptor[4] is not (0 or 0xef or 0xff))continue;
+                    trace($"VID {vendor:X4} · PID {product:X4} · "+(accessory?"AOA":"запит AOA"));
                     int open=libusb_open(device,out nint candidate);
                     if(open!=0){
+                        trace($"libusb_open: {open}");
                         if(accessory)throw new IOException($"Android USB · AOA виявлено, помилка відкриття {open}");
                         continue;
                     }
@@ -47,6 +51,7 @@ sealed class AndroidUsb : IDisposable
                     try{
                         if(accessory){
                             if(!CachedEndpoints(device,candidate)&&!FindEndpoints(candidate))throw new IOException("Android USB · AOA без доступної пари каналів");
+                            trace($"Інтерфейс {claimed} · IN {input:X2} · OUT {output:X2}");
                             handle=candidate;keep=true;return true;
                         }
                         if(StartAccessory(candidate)){Status="перемикання в режим аксесуара";return false;}
@@ -58,17 +63,20 @@ sealed class AndroidUsb : IDisposable
         }finally{libusb_free_device_list(devices,1);}
     }
 
-    static bool StartAccessory(nint device)
+    bool StartAccessory(nint device)
     {
         var protocol=new byte[2];
-        if(libusb_control_transfer(device,0xc0,51,0,0,protocol,2,500)!=2||protocol[0]==0&&protocol[1]==0)return false;
+        int version=libusb_control_transfer(device,0xc0,51,0,0,protocol,2,500);
+        trace($"AOA 51 · код {version} · версія {protocol[0]}");
+        if(version!=2||protocol[0]==0&&protocol[1]==0)return false;
         string[] fields=["Camero","Camero Studio","USB camera and microphone","1","https://github.com/CrayyTrayy/Camero","Camero"];
         for(ushort i=0;i<fields.Length;i++){
             byte[] data=Encoding.UTF8.GetBytes(fields[i]+'\0');
-            if(libusb_control_transfer(device,0x40,52,0,i,data,(ushort)data.Length,500)!=data.Length)return false;
+            int sent=libusb_control_transfer(device,0x40,52,0,i,data,(ushort)data.Length,500);
+            if(sent!=data.Length){trace($"AOA 52 · поле {i} · код {sent}");return false;}
         }
         int result=libusb_control_transfer(device,0x40,53,0,0,[],0,1000);
-        return result is 0 or -4;
+        trace($"AOA 53 · код {result}");return result is 0 or -4;
     }
 
     public string Status { get; private set; }="телефон не виявлено, перевірте кабель даних";
@@ -168,11 +176,13 @@ sealed class AndroidUsb : IDisposable
         if(!ct.IsCancellationRequested&&first.IsFaulted)throw new IOException("Android USB · "+first.Exception!.GetBaseException().Message);
     }
 
+    bool firstRead,firstWrite;
     void Receive(NetworkStream stream,CancellationToken ct)
     {
         var buffer=new byte[ChunkSize];
         while(!ct.IsCancellationRequested){
             int result=libusb_bulk_transfer(handle,input,buffer,buffer.Length,out int received,500);
+            if(received>0&&!firstRead){firstRead=true;trace($"Перший пакет IN · {received} Б");}
             if(received>0)stream.Write(buffer,0,received);
             if(result!=0&&result!=Timeout)throw new IOException($"USB read {result}");
         }
@@ -185,6 +195,7 @@ sealed class AndroidUsb : IDisposable
             int count=stream.Read(buffer);
             if(count==0)return;
             int result=libusb_bulk_transfer(handle,output,buffer,count,out int sent,4000);
+            if(!firstWrite){firstWrite=true;trace($"Перший пакет OUT · {sent}/{count} Б · код {result}");}
             if(result!=0||sent!=count)throw new IOException($"USB write {result}");
         }
     }

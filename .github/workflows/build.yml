@@ -93,6 +93,9 @@ jobs:
           grep -Fx "AppVersion=$version" Installer/Camero.iss
           grep -F "<Version>$version</Version>" Windows/Camero.csproj
           grep -F "MARKETING_VERSION: \"$version\"" iOS/project.yml
+          code=$(sed -n 's/.*android:versionCode="\([0-9]*\)".*/\1/p' Android/AndroidManifest.xml)
+          [[ "$code" =~ ^[0-9]+$ ]]
+          printf '\n<!-- android-build:%s -->\n' "$code" >> "changes/$GITHUB_REF_NAME.md"
           gh release create "$GITHUB_REF_NAME" dist/Camero-Setup-x64-UsbDk.exe dist/Camero-unsigned.ipa dist/Camero.apk dist/SHA256.txt --verify-tag --title "Camero $GITHUB_REF_NAME" --notes-file "changes/$GITHUB_REF_NAME.md"
           gh release view "$GITHUB_REF_NAME" --json url,assets > "$RUNNER_TEMP/release.json"
       - name: Private build receipt

@@ -96,7 +96,8 @@ public sealed partial class MainWindow:Window {
     };
     vm.Restart();if(!Environment.GetCommandLineArgs().Contains("--screens"))vm.Connect();Render();timer.Tick+=(_,_)=>Tick();timer.Start();vm.OnFrame=Present;if(section==4)ScanAudio();
     var tray=new Tray(this);
-    Closed+= (_,_)=>{tray.Dispose();vm.OnFrame=null;timer.Stop();vm.Dispose();};
+    if(!Environment.GetCommandLineArgs().Contains("--screens"))CheckRelease(true);
+    Closed+= (_,_)=>{exited=true;tray.Dispose();vm.OnFrame=null;timer.Stop();vm.Dispose();};
  }
  async void CaptureScreens(object sender,RoutedEventArgs args){
     Root.Loaded-=CaptureScreens;
@@ -169,7 +170,7 @@ public sealed partial class MainWindow:Window {
  }
  void Tick(){
     var link=vm.link;bool online=link.Connected!="";
-    Connection.Text=online?"Телефон  /  "+link.Connected:"Немає підключення";
+    Connection.Text=(online?"Телефон  /  "+link.Connected:"Немає підключення")+(pending==null?"":"  ·  Оновлення "+pending.Tag+" у налаштуваннях");
     Empty.Visibility=online&&Preview.Source!=null?Visibility.Collapsed:Visibility.Visible;
     if(!online||!vm.show||!vm.Enabled)Preview.Source=null;
     if(online&&(!vm.show||!vm.Enabled))Empty.Visibility=Visibility.Collapsed;
@@ -182,7 +183,8 @@ public sealed partial class MainWindow:Window {
         Stat2.Text=online?((link.Bytes-bytes)*.008/(now-last)).ToString("0.0"):"—";
         Stat3.Text=online&&link.Live.TryGetValue("thermal",out double th)?new[]{"Норма","Тепло","Гаряче","Критично"}[Math.Clamp((int)th,0,3)]:"—";
         var cap=link.Live.GetValueOrDefault("capture");
-        rates=$"Захоплення {cap:0}  ·  Вхід {(link.Received-received)*1000d/(now-last):0}  ·  Декодер {(link.Decoded-decoded)*1000d/(now-last):0}  ·  Перегляд {shown*1000d/(now-last):0}  ·  Вихід {Stat0.Text} к/с";
+        string encoder=link.Live.TryGetValue("encoded",out double fpsOut)?$" · Кодер {fpsOut:0}":"";
+        rates=$"Захоплення {cap:0}{encoder}  ·  Вхід {(link.Received-received)*1000d/(now-last):0}  ·  Декодер {(link.Decoded-decoded)*1000d/(now-last):0}  ·  Перегляд {shown*1000d/(now-last):0}  ·  Вихід {Stat0.Text} к/с";
         if(online){
             var line=$"{DateTimeOffset.Now:O} {link.Connected} {vm.S.height}p{vm.S.fps} {rates} {Stat1.Text} {Stat3.Text} {Environment.WorkingSet/1048576} MiB {link.Engine} max-gap-ms(in/decode/out)={link.InGap.Take()}/{link.DecodeGap.Take()}/{link.OutputGap.Take()}\n";
             _=Task.Run(()=>{try{File.AppendAllText(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Camero","metrics.log"),line);}catch(IOException){}catch(UnauthorizedAccessException){}});
@@ -231,6 +233,13 @@ public sealed partial class MainWindow:Window {
         }
     }else if(section==1){
         Choose("Канал",routes,vm.Route,i=>{vm.Route=i;vm.Connect();});
+        var usb=Text("");usb.IsTextSelectionEnabled=true;
+        updates.Add(()=>{string log=vm.link.UsbLog;if(usb.Text!=log)usb.Text=log;});
+        Cards.Children.Add(ButtonFor("Скопіювати діагностику USB",()=>{
+            var data=new Windows.ApplicationModel.DataTransfer.DataPackage();
+            data.SetText(vm.link.UsbLog);Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(data);
+        }));
+        Cards.Children.Add(Card(usb));
         var ip=Input(vm.Address);ip.Width=230;ip.PlaceholderText="IPv4 або автопошук";
         Cards.Children.Add(Card(ip));
         Cards.Children.Add(ButtonFor("Повторити пошук",()=>{vm.Address=ip.Text.Trim();vm.Connect();}));
@@ -242,6 +251,7 @@ public sealed partial class MainWindow:Window {
         CameraChoices();
         Choose("Вихід",["NV12","RGB24"],vm.Fast?0:1,i=>{vm.Fast=i==0;vm.Restart();});
         Choose("Попередній перегляд",["Так","Ні"],vm.show?0:1,i=>{vm.show=i==0;vm.Frame=null;vm.Apply();});
+        UpdateControls();
         Cards.Children.Add(ButtonFor("Заводські налаштування",()=>{vm.Mic.Set(new());vm.SetMirror(false);vm.S=new();vm.Route=0;vm.Fast=vm.show=true;vm.Address="";vm.Restart();vm.Connect();Render();}));
     }
  }
