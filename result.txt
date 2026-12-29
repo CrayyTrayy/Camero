@@ -1,0 +1,46 @@
+f5fbbe6bcc0cd5797fddf4f7cdcfcfd1df9f59fc
+android-38.0-beta1
+warning: [options] bootstrap class path not set in conjunction with -source 8
+Note: Some input files use or override a deprecated API.
+Note: Recompile with -Xlint:deprecation for details.
+1 warning
+package: name='ua.camero.studio' versionCode='5' versionName='1.0.11' platformBuildVersionName='15' platformBuildVersionCode='35' compileSdkVersion='35' compileSdkVersionCodename='15'
+sdkVersion:'29'
+targetSdkVersion:'35'
+uses-permission: name='android.permission.INTERNET'
+uses-permission: name='android.permission.CHANGE_WIFI_MULTICAST_STATE'
+uses-permission: name='android.permission.ACCESS_WIFI_STATE'
+uses-permission: name='android.permission.CAMERA'
+uses-permission: name='android.permission.RECORD_AUDIO'
+application-label:'Camero'
+application-icon-160:'res/drawable-nodpi-v4/camero.png'
+application-icon-65535:'res/drawable-nodpi-v4/camero.png'
+application: label='Camero' icon='res/drawable-nodpi-v4/camero.png'
+launchable-activity: name='ua.camero.studio.Main'  label='' icon=''
+feature-group: label=''
+  uses-feature-not-required: name='android.hardware.camera'
+  uses-feature: name='android.hardware.camera.any'
+  uses-feature-not-required: name='android.hardware.microphone'
+  uses-feature: name='android.hardware.faketouch'
+/tmp/tmp.VPJaJnLLv4/Link.cs(109,34): warning CS0649: Field 'Link.Media' is never assigned to, and will always have its default value null [/tmp/tmp.VPJaJnLLv4/Probe.csproj]
+/tmp/tmp.VPJaJnLLv4/Link.cs(109,40): warning CS0649: Field 'Link.Remote' is never assigned to, and will always have its default value null [/tmp/tmp.VPJaJnLLv4/Probe.csproj]
+/tmp/tmp.VPJaJnLLv4/Link.cs(130,26): warning CS0649: Field 'Link.Decoded' is never assigned to, and will always have its default value 0 [/tmp/tmp.VPJaJnLLv4/Probe.csproj]
+/tmp/tmp.VPJaJnLLv4/Link.cs(129,29): warning CS0649: Field 'Link.DirectFrames' is never assigned to, and will always have its default value null [/tmp/tmp.VPJaJnLLv4/Probe.csproj]
+/tmp/tmp.VPJaJnLLv4/Link.cs(114,20): warning CS0649: Field 'Link.ModesChanged' is never assigned to, and will always have its default value null [/tmp/tmp.VPJaJnLLv4/Probe.csproj]
+/tmp/tmp.VPJaJnLLv4/Link.cs(108,20): warning CS0649: Field 'Link.AudioStop' is never assigned to, and will always have its default value null [/tmp/tmp.VPJaJnLLv4/Probe.csproj]
+/tmp/tmp.VPJaJnLLv4/Link.cs(130,16): warning CS0649: Field 'Link.Delivered' is never assigned to, and will always have its default value 0 [/tmp/tmp.VPJaJnLLv4/Probe.csproj]
+
+Build succeeded.
+
+/tmp/tmp.VPJaJnLLv4/Link.cs(109,34): warning CS0649: Field 'Link.Media' is never assigned to, and will always have its default value null [/tmp/tmp.VPJaJnLLv4/Probe.csproj]
+/tmp/tmp.VPJaJnLLv4/Link.cs(109,40): warning CS0649: Field 'Link.Remote' is never assigned to, and will always have its default value null [/tmp/tmp.VPJaJnLLv4/Probe.csproj]
+/tmp/tmp.VPJaJnLLv4/Link.cs(130,26): warning CS0649: Field 'Link.Decoded' is never assigned to, and will always have its default value 0 [/tmp/tmp.VPJaJnLLv4/Probe.csproj]
+/tmp/tmp.VPJaJnLLv4/Link.cs(129,29): warning CS0649: Field 'Link.DirectFrames' is never assigned to, and will always have its default value null [/tmp/tmp.VPJaJnLLv4/Probe.csproj]
+/tmp/tmp.VPJaJnLLv4/Link.cs(114,20): warning CS0649: Field 'Link.ModesChanged' is never assigned to, and will always have its default value null [/tmp/tmp.VPJaJnLLv4/Probe.csproj]
+/tmp/tmp.VPJaJnLLv4/Link.cs(108,20): warning CS0649: Field 'Link.AudioStop' is never assigned to, and will always have its default value null [/tmp/tmp.VPJaJnLLv4/Probe.csproj]
+/tmp/tmp.VPJaJnLLv4/Link.cs(130,16): warning CS0649: Field 'Link.Delivered' is never assigned to, and will always have its default value 0 [/tmp/tmp.VPJaJnLLv4/Probe.csproj]
+    7 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:06.49
+PASS Camero Java to .NET pairing, camera modes, control, audio, ping
