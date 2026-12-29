@@ -9,6 +9,7 @@ namespace Camero;
 
 sealed record MicOptions(int Gain=0,int Level=100,int Gate=-65,int Monitor=30,bool Enabled=false,string Target="");
 sealed class Microphone:IDisposable {
+ readonly DeferredWrite settings=new();
  readonly string path;
  public volatile MicOptions Options=new();
  public volatile float Peak;
@@ -26,13 +27,20 @@ sealed class Microphone:IDisposable {
  }
  public void Set(MicOptions value){
     Options=value;
-    try{File.WriteAllText(path,JsonSerializer.Serialize(value));SaveError="";}catch{SaveError="Не вдалося зберегти налаштування";}
+    settings.Schedule(()=>{try{File.WriteAllText(path,JsonSerializer.Serialize(value));SaveError="";}catch{SaveError="Не вдалося зберегти налаштування";}});
     queue.Writer.TryWrite((null,0,0));
  }
  public void Stop(){Interlocked.Exchange(ref last,-10000);Peak=0;queue.Writer.TryWrite((null,-1,0));}
- public void Dispose(){queue.Writer.TryComplete();worker.Wait(1500);}
+ public void Dispose(){settings.Dispose();queue.Writer.TryComplete();worker.Wait(1500);}
+ public static bool VB(string name)=>name.Contains("CABLE Input",StringComparison.OrdinalIgnoreCase)||name.Contains("VB-Audio Virtual Cable",StringComparison.OrdinalIgnoreCase);
+ public static bool HasCapture(){
+    using var e=new MMDeviceEnumerator();
+    foreach(var d in e.EnumerateAudioEndPoints(DataFlow.Capture,DeviceState.Active))
+        using(d)if(VB(d.FriendlyName)||d.FriendlyName.Contains("CABLE Output",StringComparison.OrdinalIgnoreCase))return true;
+    return false;
+ }
  static bool Steam(string name)=>name.Contains("Steam Streaming Microphone",StringComparison.OrdinalIgnoreCase);
- static bool Cable(string name)=>Steam(name)||name.Contains("CABLE Input",StringComparison.OrdinalIgnoreCase)||name.Contains("Virtual Audio Cable",StringComparison.OrdinalIgnoreCase);
+ static bool Cable(string name)=>Steam(name)||VB(name)||name.Contains("Virtual Audio Cable",StringComparison.OrdinalIgnoreCase);
  public static List<(string id,string name)> Devices(){
     var result=new List<(string,string)>();
     using var e=new MMDeviceEnumerator();
@@ -89,7 +97,7 @@ sealed class Microphone:IDisposable {
             ISampleProvider source=Buffer.ToSampleProvider();
             if(mono&&rate!=44100)source=new WdlResamplingSampleProvider(source,44100);
             volume=new VolumeSampleProvider(source);
-            player=new WasapiOut(device,mono?AudioClientShareMode.Exclusive:AudioClientShareMode.Shared,true,mono?40:60);
+            player=new WasapiOut(device,mono?AudioClientShareMode.Exclusive:AudioClientShareMode.Shared,true,mono?40:25);
             player.Init(new SampleToWaveProvider16(volume));
         }catch{player?.Dispose();device.Dispose();throw;}
     }
@@ -102,7 +110,7 @@ sealed class Microphone:IDisposable {
             Buffer.Read(new byte[n],0,n);
         }
         Buffer.AddSamples(b,5,b.Length-5);
-        if(!started){if(Buffer.BufferedDuration.TotalMilliseconds>=65){player.Play();started=true;}}
+        if(!started){if(Buffer.BufferedDuration.TotalMilliseconds>=95){player.Play();started=true;}}
         else if(player.PlaybackState==PlaybackState.Stopped)throw new IOException("Аудіопристрій від’єднано");
     }
     public void Dispose(){try{player.Dispose();}finally{device.Dispose();}}
@@ -130,7 +138,7 @@ sealed class Microphone:IDisposable {
                         cable=new Output(rate,id);
                     }
                     cable.Feed(item.data,100);
-                    Status=Steam(cable.Name)?"Вхід: Steam Streaming Microphone":"Вихід: "+cable.Name;
+                    Status=Steam(cable.Name)?"Вхід: Steam Streaming Microphone":VB(cable.Name)?"Discord · CABLE Output":"Вихід: "+cable.Name;
                 }catch(Exception ex){Status="Кабель недоступний · "+ex.Message;cable?.Dispose();cable=null;retry=Environment.TickCount64+3000;}
             }
             if(Listen){

@@ -23,7 +23,8 @@ struct Decoder {
     ComPtr<ID3D11Device> gpu;
     ComPtr<ID3D11DeviceContext> context;
     ComPtr<IMFDXGIDeviceManager> manager;
-    ComPtr<ID3D11Texture2D> staging;
+    ComPtr<ID3D11Texture2D> staging, previous;
+    UINT previousHeight=0;
     bool provides=false;
     HRESULT acceleration(){
         UINT token=0;
@@ -51,7 +52,12 @@ struct Decoder {
             desc.Usage=D3D11_USAGE_STAGING;desc.CPUAccessFlags=D3D11_CPU_ACCESS_READ;
             TRY(gpu->CreateTexture2D(&desc,nullptr,&staging));
         }
+        // Queue this copy before mapping the previous surface so decode and readback overlap.
         context->CopySubresourceRegion(staging.Get(),0,0,0,0,frame.Get(),index,nullptr);
+        context->Flush();
+        staging.Swap(previous);
+        std::swap(previousHeight,desc.Height);
+        if(!staging) return S_FALSE;
         D3D11_MAPPED_SUBRESOURCE map={};
         TRY(context->Map(staging.Get(),0,D3D11_MAP_READ,0,&map));
         BYTE* ptr=(BYTE*)map.pData;
@@ -75,7 +81,7 @@ struct Decoder {
             TRY(mft->SetOutputType(0,t.Get(),0));
             MFT_OUTPUT_STREAM_INFO info={};
             TRY(mft->GetOutputStreamInfo(0,&info));
-            sample.Reset();buffer.Reset();staging.Reset();
+            sample.Reset();buffer.Reset();staging.Reset();previous.Reset();previousHeight=0;
             provides=(info.dwFlags & MFT_OUTPUT_STREAM_PROVIDES_SAMPLES)!=0;
             if(provides)return S_OK;
             TRY(MFCreateSample(&sample));
@@ -132,7 +138,8 @@ struct Decoder {
             TRY(result);
             if(provides){
                 if(!delivered)return E_FAIL;
-                TRY(download(delivered.Get(),nv12));decoded=true;continue;
+                HRESULT copy=download(delivered.Get(),nv12);
+                TRY(copy);if(copy==S_OK)decoded=true;continue;
             }
             DWORD len=0;
             TRY(buffer->Lock(&ptr,nullptr,&len));

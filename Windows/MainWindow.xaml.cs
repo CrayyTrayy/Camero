@@ -31,6 +31,7 @@ public sealed partial class MainWindow:Window {
  readonly DispatcherTimer timer=new(){Interval=TimeSpan.FromMilliseconds(100)};
  readonly WriteableBitmap bitmap=new(640,360);
  int section,frames,decoded,shown;
+ int received;
  string rates="";
  void Present(object? sender,object args){
     if(vm.link.Connected==""||!vm.show||!vm.Enabled)return;
@@ -53,7 +54,23 @@ public sealed partial class MainWindow:Window {
  static TextBlock Text(string s,double size=13)=>new(){Text=s,FontSize=size,Foreground=white,VerticalAlignment=VerticalAlignment.Center,TextWrapping=TextWrapping.Wrap};
  static StackPanel Row()=>new(){Orientation=Orientation.Horizontal,Spacing=7,VerticalAlignment=VerticalAlignment.Center};
  static Border Card(UIElement ui)=>new(){Child=ui,Background=panel,CornerRadius=new CornerRadius(19),Padding=new Thickness(13)};
+ string driverMessage="";
+ bool installing;
+ async void InstallCable(){
+    if(installing)return;
+    installing=true;driverMessage="Завантаження й перевірка VB-CABLE…";Render();
+    try{
+        await CableSetup.Run();
+        var cable=Microphone.Devices().FirstOrDefault(x=>Microphone.VB(x.name));
+        if(cable.id!=null && Microphone.HasCapture()){
+            vm.Mic.Set(vm.Mic.Options with{Enabled=true,Target=cable.id});
+            driverMessage="Готово. У Discord виберіть CABLE Output.";
+        }else driverMessage="Вхід ще не доступний. Якщо інсталятор просить, перезавантажте ПК.";
+    }catch(Exception ex){driverMessage="Не вдалося встановити VB-CABLE. "+ex.Message;}
+    finally{installing=false;if(section==4)Render();}
+ }
  public MainWindow(){
+    if(Environment.GetCommandLineArgs().Contains("--mic-setup"))section=4;
     InitializeComponent();AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory,"Camero.ico"));ExtendsContentIntoTitleBar=true;SetTitleBar(TitleBar);
     AppWindow.TitleBar.ButtonForegroundColor=Colors.White;
     AppWindow.TitleBar.ButtonBackgroundColor=Colors.Transparent;
@@ -69,8 +86,8 @@ public sealed partial class MainWindow:Window {
     string[] names=["Камера","Підключення","Профілі","Налаштування","Мікрофон"];
     string[] glyphs=["\uE714","\uE701","\uE8B7","\uE713","\uE720"];
     for(int i=0;i<names.Length;i++){int j=i;var b=Icon(glyphs[i],names[i],()=>{section=j;Render();});nav.Add(b);Rail.Children.Add(b);}
-    All.Click+=(_,_)=>{vm.S.autoKeys=specs.Select(x=>x.id).ToHashSet();vm.Apply();Render();};
-    vm.Refresh=Render;
+    All.Click+=(_,_)=>{vm.S.autoKeys=specs.Select(x=>x.id).ToHashSet();vm.Apply();foreach(var update in updates)update();};
+    vm.Refresh=()=>{if(section==0||section==2){SyncBar();foreach(var update in updates)update();}else Render();};
     Root.SizeChanged+=(_,e)=>{
         Side.Width=e.NewSize.Width<1120?342:416;
         Left.Visibility=e.NewSize.Width<910?Visibility.Collapsed:Visibility.Visible;
@@ -113,7 +130,10 @@ public sealed partial class MainWindow:Window {
         if(vm.S.autoKeys.Contains(key)!=before)throw new InvalidOperationException("reset "+key);
         log.Add(key+" AUTO + reset OK");
     }
+    var originalCard=Cards.Children[0];var originalMic=Center.Children[0];
     await Press(All);
+    if(!ReferenceEquals(originalCard,Cards.Children[0])||!ReferenceEquals(originalMic,Center.Children[0]))throw new InvalidOperationException("Controls recreated");
+    log.Add("Stable controls after All OK");
     if(vm.S.autoKeys.Count!=7)throw new InvalidOperationException("All");
     vm.Preset(1,true);vm.S.zoom=3;vm.Preset(1,false);
     if(vm.S.zoom!=1)throw new InvalidOperationException("Preset");
@@ -136,27 +156,42 @@ public sealed partial class MainWindow:Window {
         Stat2.Text=online?((link.Bytes-bytes)*.008/(now-last)).ToString("0.0"):"—";
         Stat3.Text=online&&link.Live.TryGetValue("thermal",out double th)?new[]{"Норма","Тепло","Гаряче","Критично"}[Math.Clamp((int)th,0,3)]:"—";
         var cap=link.Live.GetValueOrDefault("capture");
-        rates=$"Захоплення {cap:0}  ·  Декодер {(link.Decoded-decoded)*1000d/(now-last):0}  ·  Перегляд {shown*1000d/(now-last):0}  ·  Вихід {Stat0.Text} к/с";
-        if(online)try{File.AppendAllText(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Camero","metrics.log"),$"{DateTimeOffset.Now:O} {link.Connected} {vm.S.height}p{vm.S.fps} {rates} {Stat1.Text} {Stat3.Text} {Environment.WorkingSet/1048576} MiB {link.Engine}\n");}catch(IOException){}
-        decoded=link.Decoded;shown=0;
+        rates=$"Захоплення {cap:0}  ·  Вхід {(link.Received-received)*1000d/(now-last):0}  ·  Декодер {(link.Decoded-decoded)*1000d/(now-last):0}  ·  Перегляд {shown*1000d/(now-last):0}  ·  Вихід {Stat0.Text} к/с";
+        if(online){
+            var line=$"{DateTimeOffset.Now:O} {link.Connected} {vm.S.height}p{vm.S.fps} {rates} {Stat1.Text} {Stat3.Text} {Environment.WorkingSet/1048576} MiB {link.Engine} max-gap-ms(in/decode/out)={link.InGap.Take()}/{link.DecodeGap.Take()}/{link.OutputGap.Take()}\n";
+            _=Task.Run(()=>{try{File.AppendAllText(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Camero","metrics.log"),line);}catch(IOException){}catch(UnauthorizedAccessException){}});
+        }
+        received=link.Received;decoded=link.Decoded;shown=0;
         last=now;frames=link.Delivered;bytes=link.Bytes;
     }
     foreach(var update in updates)update();
  }
+ void SyncBar(){
+    if(Left.Children.Count<2)return;
+    ((Button)Left.Children[0]).Content=routes[vm.Route]+"  ⌄";
+    ((Button)Left.Children[1]).Content=(vm.S.height==2160?"4K":vm.S.height+"p")+" · "+vm.S.fps;
+    ((FontIcon)((Button)Center.Children[0]).Content).Glyph=vm.S.mic?"\uE720":"\uE74F";
+    ((FontIcon)((Button)Center.Children[1]).Content).Glyph=vm.Recording?"\uE71A":"\uEA3B";
+    ((Button)Center.Children[2]).Background=vm.listen?orange:light;
+    var output=(Button)Right.Children[0];output.Background=vm.Enabled?orange:light;
+    output.Content=vm.Enabled?"Камера увімкнена":"Увімкнути камеру";
+ }
  void Render(){
-    Cards.Children.Clear();updates.Clear();Left.Children.Clear();Right.Children.Clear();Center.Children.Clear();
+    Cards.Children.Clear();updates.Clear();
     for(int i=0;i<nav.Count;i++){nav[i].Background=i==section?orange:panel;nav[i].Foreground=i==section?dark:light;}
     All.Visibility=section==0?Visibility.Visible:Visibility.Collapsed;
     Heading.Text=new[]{"Камера","Підключення","Профілі","Налаштування","Мікрофон"}[section];
     void Go(int i){section=i;Render();}
+    if(Left.Children.Count==0){
     Left.Children.Add(ButtonFor(routes[vm.Route]+"  ⌄",()=>Go(1),"Спосіб підключення"));
     Left.Children.Add(ButtonFor((vm.S.height==2160?"4K":vm.S.height+"p")+" · "+vm.S.fps,()=>Go(3),"Формат відео"));
-    var mic=Icon(vm.S.mic?"\uE720":"\uE74F","Мікрофон телефона",()=>{vm.S.mic=!vm.S.mic;vm.Apply();Render();});
+    var mic=Icon(vm.S.mic?"\uE720":"\uE74F","Мікрофон телефона",()=>{vm.S.mic=!vm.S.mic;vm.Apply();if(section==4)Render();else SyncBar();});
     Center.Children.Add(mic);
-    var record=Icon(vm.Recording?"\uE71A":"\uEA3B",vm.Recording?"Зупинити запис":"Записати оригінал H.264 та WAV у Відео",()=>{vm.ToggleRecord();Render();},true);
+    var record=Icon(vm.Recording?"\uE71A":"\uEA3B",vm.Recording?"Зупинити запис":"Записати оригінал H.264 та WAV у Відео",()=>{vm.ToggleRecord();SyncBar();},true);
     record.Width=record.Height=56;Center.Children.Add(record);
-    Center.Children.Add(Icon("\uE767","Слухати мікрофон",()=>{vm.Listen();Render();},vm.listen));
-    Right.Children.Add(ButtonFor(vm.Enabled?"Камера увімкнена":"Увімкнути камеру",()=>{vm.Enabled=!vm.Enabled;vm.Restart();Render();},"Віртуальна камера DirectShow",vm.Enabled));
+    Center.Children.Add(Icon("\uE767","Слухати мікрофон",()=>{vm.Listen();if(section==4)Render();else SyncBar();},vm.listen));
+    Right.Children.Add(ButtonFor(vm.Enabled?"Камера увімкнена":"Увімкнути камеру",()=>{vm.Enabled=!vm.Enabled;vm.Restart();SyncBar();},"Віртуальна камера DirectShow",vm.Enabled));
+    }else SyncBar();
     if(section==4){AudioPanel();}else if(section==0){
         for(int i=0;i<7;i+=2){
             var grid=new Grid{ColumnSpacing=10};grid.ColumnDefinitions.Add(new());
@@ -185,9 +220,22 @@ public sealed partial class MainWindow:Window {
  }
  void AudioPanel(){
     var m=vm.Mic;var o=m.Options;
+    if(driverMessage!="")Cards.Children.Add(Text(driverMessage));
+    try{
+        var vb=Microphone.Devices().FirstOrDefault(x=>Microphone.VB(x.name));
+        if(vb.id!=null && Microphone.HasCapture()){
+            Cards.Children.Add(ButtonFor("Discord · CABLE Output",()=>{
+                m.Set(m.Options with{Target=vb.id,Enabled=true,Gate=-65,Gain=0,Level=100});
+                vm.S.mic=true;vm.Apply();if(m.Listen)vm.Listen();Render();
+            },"Увімкнути мікрофон телефона й передавати голос через VB-CABLE без прослуховування",o.Enabled&&o.Target==vb.id));
+        }else{
+            Cards.Children.Add(ButtonFor(installing?"Встановлення…":"Встановити VB-CABLE",InstallCable,"Завантажити офіційний драйвер VB-Audio та відкрити його інсталятор"));
+            Cards.Children.Add(Text("Для Discord без Steam. Потрібні інтернет і права адміністратора. Після встановлення виберіть CABLE Output у Discord."));
+        }
+    }catch(Exception ex){Cards.Children.Add(Text(ex.Message));}
     var panelBody=new StackPanel{Spacing=10};
     var controls=Row();
-    controls.Children.Add(ButtonFor(vm.S.mic?"Мік. · увімк.":"Мік. · вимк.",()=>{vm.S.mic=!vm.S.mic;vm.Apply();Render();},"Передача звуку з телефона",vm.S.mic));
+    controls.Children.Add(ButtonFor(vm.S.mic?"Мік. · увімк.":"Мік. · вимк.",()=>{vm.S.mic=!vm.S.mic;vm.Apply();if(section==4)Render();else SyncBar();},"Передача звуку з телефона",vm.S.mic));
     controls.Children.Add(ButtonFor(o.Enabled?"Кабель · увімк.":"Кабель · вимк.",()=>{m.Set(m.Options with{Enabled=!m.Options.Enabled});Render();},"Надсилати звук у віртуальний мікрофон",o.Enabled));
     panelBody.Children.Add(controls);
     var meter=Row();meter.Spacing=4;
@@ -237,7 +285,12 @@ public sealed partial class MainWindow:Window {
  }
  void Choose(string label,string[] items,int selected,Action<int> select){
     var c=new StackPanel{Spacing=12};c.Children.Add(Text(label,17));var row=Row();
-    for(int i=0;i<items.Length;i++){int j=i;var b=ButtonFor(items[i],()=>{select(j);Render();},items[i],i==selected);b.Padding=new Thickness(10,9,10,9);row.Children.Add(b);}
+    for(int i=0;i<items.Length;i++){int j=i;var b=ButtonFor(items[i],()=>{
+        if(selected==j)return;
+        select(j);
+        if(selected>=0)((Button)row.Children[selected]).Background=light;
+        ((Button)row.Children[j]).Background=orange;selected=j;SyncBar();
+    },items[i],i==selected);b.Padding=new Thickness(10,9,10,9);row.Children.Add(b);}
     c.Children.Add(row);Cards.Children.Add(Card(c));
  }
  static TextBox Input(string value)=>new(){Text=value,Background=dark,Foreground=light,BorderThickness=new Thickness(0),CornerRadius=new CornerRadius(13),Padding=new Thickness(8,3,8,3),FontSize=14,MinWidth=0};
@@ -263,7 +316,9 @@ public sealed partial class MainWindow:Window {
     reset.Width=reset.Height=29;((FontIcon)reset.Content).FontSize=13;actions.Children.Add(reset);
     void Set(double value){
         if(!double.IsFinite(value)||blocked())return;
-        s.autoKeys.Remove(p.id);s.Set(p.id,Math.Clamp(Math.Round(value/p.step)*p.step,p.lo,p.hi));field.Text=F(s.Get(p.id));vm.Apply();
+        var next=Math.Clamp(Math.Round(value/p.step)*p.step,p.lo,p.hi);
+        if(!Auto()&&Math.Abs(next-s.Get(p.id))<1e-7)return;
+        s.autoKeys.Remove(p.id);s.Set(p.id,next);field.Text=F(next);Update();vm.Apply();
     }
     void Commit(bool force=false){if((force||field.Text!=F(s.Get(p.id)))&&double.TryParse(field.Text.Replace(',','.'),NumberStyles.Float,CultureInfo.InvariantCulture,out var v))Set(v);field.Text=F(s.Get(p.id));}
     field.LostFocus+=(_,_)=>Commit();field.KeyDown+=(_,e)=>{if(e.Key==Windows.System.VirtualKey.Enter){Commit(true);e.Handled=true;}};
@@ -274,10 +329,12 @@ public sealed partial class MainWindow:Window {
     track.PointerCaptureLost+=(_,_)=>dragging=false;
     track.PointerReleased+=(_,e)=>{dragging=false;track.ReleasePointerCapture(e.Pointer);};
     void Update(){
+        if(!ReferenceEquals(s,vm.S)){s=vm.S;field.Text=F(s.Get(p.id));}
         var live=vm.link.Live;bool available=vm.link.Connected!=""&&live.ContainsKey(p.id);
         double value=available?live[p.id]:s.Get(p.id);
         actual.Text=blocked()?"ISO + 1/с":Auto()&&!available?"—":(p.id=="shutter"?"1/":"")+F(Math.Round(value,index is 4 or 5 or 6?0:2));
-        auto.Background=Auto()?orange:light;
+        var color=Auto()?orange:light;
+        if(auto.Background!=color)auto.Background=color;
         reset.IsEnabled=!blocked();
         fill.Height=14+116*Math.Clamp(((Auto()?value:s.Get(p.id))-p.lo)/(p.hi-p.lo),0,1);
         field.IsEnabled=auto.IsEnabled=track.IsHitTestVisible=!blocked();

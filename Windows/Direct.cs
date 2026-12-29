@@ -7,6 +7,7 @@ sealed class Direct(Link link,nint camera,int w,int h,int fps,int ow,int oh,bool
     [DllImport("CameroDecode.dll")]static extern int Decode(nint decoder,byte[] packet,int count,byte[] output);
     [DllImport("CameroDecode.dll")]static extern void CloseDecoder(nint decoder);
     readonly Channel<byte[]> frames=Channel.CreateBounded<byte[]>(new BoundedChannelOptions(5){FullMode=BoundedChannelFullMode.DropOldest});
+    volatile bool stopping;
     Task? worker;
     public void Start(){
         link.DecoderError="";
@@ -85,7 +86,7 @@ sealed class Direct(Link link,nint camera,int w,int h,int fps,int ow,int oh,bool
                 }
                 pool.Enqueue(original);
                 black=false;
-                Interlocked.Increment(ref link.Delivered);
+                link.OutputGap.Mark();Interlocked.Increment(ref link.Delivered);
                 link.DecoderError="";
             }catch(OperationCanceledException){
                 if(!black){if(!nv12)Array.Clear(output);Camera.scSendFrame(camera,output);black=true;}
@@ -104,7 +105,7 @@ sealed class Direct(Link link,nint camera,int w,int h,int fps,int ow,int oh,bool
             bool needKey=true;
             byte[] Allocate(){var b=new byte[w*h*3/2+1];b[0]=1;return b;}
             byte[] yuv=Allocate();
-            while(frames.Reader.WaitToReadAsync().AsTask().GetAwaiter().GetResult()){
+            while(!stopping&&frames.Reader.WaitToReadAsync().AsTask().GetAwaiter().GetResult()){
                 if(!frames.Reader.TryRead(out var packet)||packet.Length<6)continue;
                 if(needKey&&packet[0]!=1)continue;
                 needKey=false;
@@ -117,7 +118,7 @@ sealed class Direct(Link link,nint camera,int w,int h,int fps,int ow,int oh,bool
                 }
                 if(status<0){link.DecoderError=$"H.264 0x{status:X8}";needKey=true;continue;}
                 if(status==0){
-                    Interlocked.Increment(ref link.Decoded);ready.Writer.TryWrite(yuv);
+                    link.DecodeGap.Mark();Interlocked.Increment(ref link.Decoded);ready.Writer.TryWrite(yuv);
                     yuv=pool.TryDequeue(out var slot)?slot:Allocate();
                 }
             }
@@ -126,7 +127,7 @@ sealed class Direct(Link link,nint camera,int w,int h,int fps,int ow,int oh,bool
     }
     public void Dispose(){
         Interlocked.CompareExchange(ref link.DirectFrames,null,frames);
-        frames.Writer.TryComplete();worker?.Wait();
+        stopping=true;frames.Writer.TryComplete();worker?.Wait();
         link.DecoderError="";
     }
 }

@@ -30,6 +30,9 @@ final class Capture: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, AVC
     private let queue = DispatchQueue(label: "camero.capture", qos: .userInitiated)
     private let video = AVCaptureVideoDataOutput()
     private let audio = AVCaptureAudioDataOutput()
+    private let audioQueue = DispatchQueue(label:"camero.audio",qos:.userInitiated)
+    private let audioLock = NSLock()
+    private var audioAllowed = false
     private let link: Transport
     private var encoder: VTCompressionSession?
     private var camera: AVCaptureDevice?
@@ -74,6 +77,7 @@ final class Capture: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, AVC
     private func connection(_ value: Bool) {
         queue.async {
             self.connected = value
+            self.audioLock.withLock { self.audioAllowed = value && self.config.mic }
             if !value { self.shutdown() }
         }
     }
@@ -84,6 +88,7 @@ final class Capture: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, AVC
                   (2...90).contains(next.bitrate) else { return }
             let old = self.config
             self.config = next
+            self.audioLock.withLock { self.audioAllowed = self.connected && next.mic }
             do {
                 if !self.session.isRunning || old.height != next.height || old.fps != next.fps || old.lens != next.lens || old.mic != next.mic {
                     self.shutdown()
@@ -164,7 +169,7 @@ final class Capture: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, AVC
             session.addInput(input)
             if session.canAddOutput(audio) {
                 session.addOutput(audio)
-                audio.setSampleBufferDelegate(self, queue: queue)
+                audio.setSampleBufferDelegate(self, queue: audioQueue)
                 micReady = true
             }
         }
@@ -224,15 +229,18 @@ final class Capture: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, AVC
               VTCompressionSessionPrepareToEncodeFrames(enc) == noErr else { throw Failure.codec }
     }
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
+        if output === audio {
+            if audioLock.withLock({ audioAllowed }) { microphone(sampleBuffer) }
+            return
+        }
         guard connected, let encoder else { return }
-        if output === audio { if config.mic { microphone(sampleBuffer) }; return }
         guard let pixel = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
         let now = ProcessInfo.processInfo.systemUptime
         if epoch == 0 { epoch = now }
         captures += 1
         if now-epoch >= 1 { captureFPS = Double(captures)/(now-epoch); captures = 0; epoch = now }
         if now-lastTick > 0.36 { lastTick = now; adjust(pixel) }
-        guard inFlight < 4 else { return }; inFlight += 1
+        guard !link.deferVideo, inFlight < 4 else { return }; inFlight += 1
         let id = generation
         let result = VTCompressionSessionEncodeFrame(encoder,imageBuffer:pixel,presentationTimeStamp:CMSampleBufferGetPresentationTimeStamp(sampleBuffer),duration:CMTime(value:1,timescale:Int32(config.fps)),frameProperties:nil,infoFlagsOut:nil) { [weak self] status,_,sample in
             guard let self else { return }
@@ -319,9 +327,12 @@ extension Capture {
         guard let d = camera else { return }
         let a = config.autoKeys
         if a.contains("bitrate"), let encoder {
-            let top = Double(config.height == 2160 ? 56 : config.height == 1080 ? 20 : 10) * (config.fps == 60 ? 1 : 0.65)
-            autoRate = min(top,max(2,link.congested ? autoRate * 0.78 : autoRate + 0.5))
-            VTSessionSetProperty(encoder,key:kVTCompressionPropertyKey_AverageBitRate,value:NSNumber(value:Int(autoRate*1e6)))
+            let top = Double(config.height == 2160 ? 45 : config.height == 1080 ? 15 : 8) * (config.fps == 60 ? 1 : 0.65)
+            let nextRate = min(top,max(2,link.congested ? autoRate * 0.78 : autoRate + 0.25))
+            if nextRate != autoRate {
+                autoRate = nextRate
+                VTSessionSetProperty(encoder,key:kVTCompressionPropertyKey_AverageBitRate,value:NSNumber(value:Int(autoRate*1e6)))
+            }
         }
         let angle = rotation?.videoRotationAngleForHorizonLevelCapture ?? 0
         let turn = angle.isFinite ? ((Int((angle/90).rounded()) % 4)+4)%4 : 0
@@ -355,7 +366,7 @@ extension Capture {
         if (try? d.lockForConfiguration()) != nil {
             let ai = a.contains("iso"), at = a.contains("shutter")
             let target = a.contains("bias") ? autoEV : Float(config.bias)
-            if ai && at && a.contains("bias") {
+            if ai && at && a.contains("bias") && abs(target-d.exposureTargetBias) > 0.05 {
                 d.setExposureTargetBias(min(d.maxExposureTargetBias,max(d.minExposureTargetBias,target)),completionHandler:nil)
             } else if ai != at && d.isExposureModeSupported(.custom) {
                 let factor = pow(2.0, min(0.5,max(-0.5,Double(target-d.exposureTargetOffset)*0.55)))

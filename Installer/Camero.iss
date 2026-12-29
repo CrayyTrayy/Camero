@@ -2,7 +2,7 @@
 SetupIconFile=..\Windows\Camero.ico
 AppId=CameroStudioDesktop
 AppName=Camero Studio
-AppVersion=1.0.6
+AppVersion=1.0.7
 DefaultDirName={autopf}\Camero
 DefaultGroupName=Camero Studio
 OutputDir=..\release
@@ -38,6 +38,8 @@ Name: "{group}\{cm:UninstallProgram,Camero Studio}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\Camero Studio"; Filename: "{app}\Camero.exe"; WorkingDir: "{app}"; Tasks: desktopicon
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; Flags: unchecked
+Name: "micsetup"; Description: "Відкрити налаштування віртуального мікрофона VB-CABLE після запуску Camero"; Flags: unchecked
 [Run]
-Filename: "{app}\Camero.exe"; Description: "{cm:LaunchProgram,Camero Studio}"; Flags: nowait postinstall skipifsilent runasoriginaluser
+Filename: "{app}\Camero.exe"; Parameters: "--mic-setup"; Tasks: micsetup; Flags: nowait skipifsilent runasoriginaluser
+Filename: "{app}\Camero.exe"; Tasks: not micsetup; Description: "{cm:LaunchProgram,Camero Studio}"; Flags: nowait postinstall skipifsilent runasoriginaluser
 

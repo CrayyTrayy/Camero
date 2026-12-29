@@ -56,9 +56,12 @@ final class Transport {
     }
     private let pressure = NSLock()
     private var until = 0.0
+    private var pauseUntil = 0.0
+    var deferVideo: Bool { pressure.withLock { ProcessInfo.processInfo.systemUptime < pauseUntil } }
     var congested: Bool { pressure.withLock { ProcessInfo.processInfo.systemUptime < until } }
     private func busy() { pressure.withLock { until = ProcessInfo.processInfo.systemUptime + 0.8 } }
     private let capacity = DispatchSemaphore(value: 6)
+    private let audioCapacity = DispatchSemaphore(value: 8)
     func start(_ mode: LinkMode) {
         queue.async {
             self.reset()
@@ -75,7 +78,7 @@ final class Transport {
             tcp.noDelay = true
             let params = NWParameters(tls: nil, tcp: tcp)
             params.allowLocalEndpointReuse = true
-            if !usb { params.requiredInterfaceType = .wifi }
+            if !usb { params.requiredInterfaceType = .wifi; params.serviceClass = .interactiveVideo }
             let listener = try NWListener(using: params, on: usb ? 18765 : 18766)
             listeners[usb] = listener
             if !usb { listener.service = NWListener.Service(name: "Camero iPhone", type: "_camero4._tcp") }
@@ -156,11 +159,15 @@ final class Transport {
         peer.start()
     }
     func send(_ bytes: Data) {
-        guard capacity.wait(timeout: .now()) == .success else { busy(); return }
+        let slot = bytes.first == 3 ? audioCapacity : capacity
+        guard slot.wait(timeout: .now()) == .success else { busy(); return }
         queue.async {
-            defer { self.capacity.signal() }
+            defer { slot.signal() }
             if self.current?.backlog == true { self.busy() }
             self.current?.send(bytes)
+            if self.current?.saturated == true {
+                self.pressure.withLock { self.pauseUntil = ProcessInfo.processInfo.systemUptime + 0.025 }
+            }
         }
     }
 }
@@ -183,6 +190,7 @@ private final class Peer {
     private var sent: UInt64 = 0
     private var received: UInt64 = 0
     var backlog: Bool { pending >= 3 }
+    var saturated: Bool { pending >= 5 }
     private var pending = 0
     private var last = DispatchTime.now()
     init(_ c: NWConnection, usb: Bool, queue: DispatchQueue) {
@@ -299,7 +307,7 @@ private final class Peer {
     }
     func send(_ plain: Data) {
         guard !closed, authenticated, let tx else { return }
-        if pending >= 6 && plain.first == 2 { return }
+        // Throttle before compression to preserve H.264 reference frames.
         if pending >= 12 { close(); return }
         do {
             let box = try AES.GCM.seal(plain, using: tx, nonce: nonce(sent))

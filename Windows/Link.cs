@@ -39,11 +39,13 @@ sealed class Wire(NetworkStream net,byte[] master): IDisposable
         await net.ReadExactlyAsync(header,ct);
         int n=ReadInt32BigEndian(header);
         if(n<17||n>12_000_000)throw new InvalidDataException();
-        var ciphertext=new byte[n];
-        await net.ReadExactlyAsync(ciphertext,ct);
-        var plain=new byte[n-16];
-        rx!.Decrypt(Nonce(received++),ciphertext.AsSpan(0,n-16),ciphertext.AsSpan(n-16),plain);
-        return plain;
+        var ciphertext=System.Buffers.ArrayPool<byte>.Shared.Rent(n);
+        try{
+            await net.ReadExactlyAsync(ciphertext.AsMemory(0,n),ct);
+            var plain=GC.AllocateUninitializedArray<byte>(n-16);
+            rx!.Decrypt(Nonce(received++),ciphertext.AsSpan(0,n-16),ciphertext.AsSpan(n-16,16),plain);
+            return plain;
+        }finally{System.Buffers.ArrayPool<byte>.Shared.Return(ciphertext);}
     }
     public void Dispose(){tx?.Dispose();rx?.Dispose();}
 }
@@ -85,14 +87,29 @@ static class AppleMux
     }
 }
 
+sealed class FrameGap {
+    long last;
+    int max;
+    public void Mark(){
+        long now=Environment.TickCount64, prev=Interlocked.Exchange(ref last,now);
+        if(prev==0)return;
+        int delta=(int)Math.Clamp(now-prev,0,60000);
+        int old;
+        do{old=Volatile.Read(ref max);if(old>=delta)return;}
+        while(Interlocked.CompareExchange(ref max,delta,old)!=old);
+    }
+    public int Take()=>Interlocked.Exchange(ref max,0);
+}
 sealed class Link
 {
+    public readonly FrameGap InGap=new(),DecodeGap=new(),OutputGap=new();
     readonly ECDiffieHellman identity=ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
     public volatile string Match="",Report="";
     public Action? AudioStop;
     public Action<byte[]>? Audio,Media,Remote;
     public volatile Dictionary<string,double> Live=new();
     public long Bytes;
+    public int Received;
     public int Latency=>rtt;
     public string Connected=>active==null?"":usb?"USB":"Wi-Fi";
     public string Message=>mux+"  "+Network;
@@ -231,7 +248,7 @@ sealed class Link
                     }
                     else if(data[0] is 1 or 2 or 3 or 6){
                         if(data[0] is 1 or 2)Interlocked.Exchange(ref lastVideo,Environment.TickCount64);
-                        if(data[0] is 1 or 2)Interlocked.Add(ref Bytes,data.Length);
+                        if(data[0] is 1 or 2){Interlocked.Add(ref Bytes,data.Length);InGap.Mark();Interlocked.Increment(ref Received);}
                         if(data[0] is 1 or 2 or 3)Media?.Invoke(data);
                         if(data[0]==6)Report=Encoding.UTF8.GetString(data,1,Math.Min(data.Length-1,512));
                         if(data[0]==3)Audio?.Invoke(data);

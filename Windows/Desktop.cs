@@ -71,10 +71,12 @@ sealed class StudioViewModel:IDisposable {
      issue=save?"Збережено":"Застосовано";Refresh?.Invoke();
     }catch(Exception e){issue=e.Message;}
  }
+ readonly DeferredWrite preferences=new();
  public void Apply(){
     if(!S.mic)Mic.Stop();
     link.Control(JsonSerializer.SerializeToUtf8Bytes(S));
-    try{File.WriteAllLines(Path.Combine(folder,"prefs"),[Route.ToString(),Address,Fast.ToString(),JsonSerializer.Serialize(S),show.ToString()]);}catch(Exception e){issue=e.Message;}
+    var lines=new[]{Route.ToString(),Address,Fast.ToString(),JsonSerializer.Serialize(S),show.ToString()};
+    preferences.Schedule(()=>{try{File.WriteAllLines(Path.Combine(folder,"prefs"),lines);}catch(Exception e){issue=e.Message;}});
  }
  public void Connect(){
     var old=stop;old.Cancel();stop=new();var ct=stop.Token;var last=connections;
@@ -82,7 +84,18 @@ sealed class StudioViewModel:IDisposable {
         if(!ct.IsCancellationRequested)await link.Run(Route,Address,ct);});
     Apply();
  }
- public void Restart(){
+ Task retiring=Task.CompletedTask;
+ int revision;
+ bool closed;
+ public async void Restart(){
+    if(closed)return;
+    var ticket=++revision;
+    if(output!=null && (!Enabled || height!=S.height || sourceFps!=S.fps || outFast!=Fast || outHeight!=S.height || outFps!=S.fps)){
+        var old=output;output=null;
+        retiring=Task.Run(old.Dispose);
+    }
+    try{await retiring;}catch(Exception ex){issue=ex.Message;}
+    if(closed||ticket!=revision)return;
     if(!Enabled){Stop();Apply();return;}
     try{
         // An open DirectShow pin cannot change its allocator or media type in place.
@@ -102,7 +115,7 @@ sealed class StudioViewModel:IDisposable {
     }catch(Exception e){issue=e.Message;Enabled=false;Stop();}
  }
  void Stop(){output?.Dispose();output=null;if(camera!=0)Camera.scDeleteCamera(camera);camera=0;lastReader=-10000;Frame=null;}
- public void Dispose(){stop.Cancel();Stop();Mic.Dispose();EndRecord();}
+ public void Dispose(){closed=true;stop.Cancel();try{retiring.Wait();}catch(AggregateException){}Stop();preferences.Dispose();Mic.Dispose();EndRecord();}
  public void Listen(){Mic.ToggleMonitor();}
  readonly object sync=new();
  FileStream? record;
