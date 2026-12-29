@@ -15,9 +15,31 @@ final class Modes {
  final String[] ids=new String[3];
  int mask;
  Modes(CameraManager manager)throws Exception{
+    idsFor(manager,ids);
+    // Keep the old format packet for earlier desktop clients.
+    try{probe(manager);}catch(Exception ignored){mask=-1;}
+ }
+ static int discover(CameraManager manager)throws Exception{return idsFor(manager,new String[3]);}
+ int lensMask(){return bits(ids);}
+ static int bits(String[] ids){
+    int value=0;
+    for(int i=0;i<ids.length;i++)if(ids[i]!=null)value|=1<<i;
+    return value;
+ }
+ static boolean has(int available,String lens){
+    int index=lenses.indexOf(lens);
+    return index>=0&&(available&(1<<index))!=0;
+ }
+ static String choose(int available,String lens){
+    if(available==0||has(available,lens))return lens;
+    return lenses.get(Integer.numberOfTrailingZeros(available));
+ }
+ private static int idsFor(CameraManager manager,String[] ids)throws Exception{
     float shortest=Float.MAX_VALUE,main=0;
     for(String id:manager.getCameraIdList()){
         CameraCharacteristics ch=manager.getCameraCharacteristics(id);
+        int[] caps=ch.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES);
+        if(caps!=null&&!Arrays.stream(caps).anyMatch(c->c==CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_BACKWARD_COMPATIBLE))continue;
         Integer face=ch.get(CameraCharacteristics.LENS_FACING);
         if(face==null)continue;
         if(face==0&&ids[2]==null)ids[2]=id;
@@ -28,8 +50,7 @@ final class Modes {
         if(ids[0]==null){ids[0]=id;main=focal;}
         else if(focal>0&&focal<main*.85f&&focal<shortest){ids[1]=id;shortest=focal;}
     }
-    // Advisory metadata for older desktop clients only.
-    try{probe(manager);}catch(Exception ignored){mask=-1;}
+    return bits(ids);
  }
  private void probe(CameraManager manager)throws Exception{
     MediaCodec codec=MediaCodec.createEncoderByType("video/avc");

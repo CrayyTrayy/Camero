@@ -27,6 +27,7 @@ final class Stream implements AutoCloseable {
  final Modes modes;
  Stream(Main a,Wire w)throws Exception{
     app=a;wire=w;manager=a.getSystemService(CameraManager.class);modes=new Modes(manager);
+    if(modes.lensMask()!=0)wire.send(new byte[]{13,(byte)modes.lensMask()});
     if(modes.mask>=0)wire.send(Wire.join(new byte[]{12},Integer.toString(modes.mask).getBytes(StandardCharsets.US_ASCII)));
     thread.start();handler=new Handler(thread.getLooper());
  }

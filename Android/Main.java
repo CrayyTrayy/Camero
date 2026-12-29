@@ -59,9 +59,24 @@ public class Main extends Activity {
         keys.put(b,new String[]{key,value});b.setOnClickListener(v->edit(key,key.equals("lens")?(Object)value:Integer.valueOf(value)));
     }
  }
+ int availableLenses;
+ void scanLenses(){
+    new Thread(()->{
+        try{
+            int detected=Modes.discover(getSystemService(android.hardware.camera2.CameraManager.class));
+            runOnUiThread(()->{
+                if(isDestroyed()||active!=null||detected==0)return;
+                availableLenses=detected;
+                try{params.put("lens",Modes.choose(detected,params.optString("lens")));}catch(JSONException ignored){}
+                refresh();
+            });
+        }catch(Exception ignored){}
+    },"Camero lenses").start();
+ }
  void refresh(){
     for(Map.Entry<Button,String[]> entry:keys.entrySet()){
         String[] pair=entry.getValue();
+        if("lens".equals(pair[0]))entry.getKey().setVisibility(Modes.has(availableLenses,pair[1])?View.VISIBLE:View.GONE);
         entry.getKey().getBackground().setTint(params.optString(pair[0]).equals(pair[1])?orange:0xffc5c5c5);
     }
     mic.setText(audio?"Мікрофон · увімкнено":"Мікрофон · вимкнено");mic.getBackground().setTint(audio?orange:0xffc5c5c5);
@@ -82,6 +97,9 @@ public class Main extends Activity {
     try{
         for(String key:overrides)j.put(key,params.get(key));
         boolean send=!overrides.isEmpty();overrides.clear();
+        availableLenses=stream.modes.lensMask();
+        String selected=Modes.choose(availableLenses,j.optString("lens","back"));
+        if(!selected.equals(j.optString("lens"))){j.put("lens",selected);send=true;}
         audio=j.optBoolean("mic",true)&&checkSelfPermission(RECORD_AUDIO)==0;
         if(audio!=j.optBoolean("mic",true)){j.put("mic",audio);send=true;}
         params=new JSONObject(j.toString());refresh();
@@ -158,7 +176,7 @@ public class Main extends Activity {
     writer.shutdownNow();
     super.onDestroy();
  }
- @Override protected void onResume(){super.onResume();if(pendingStart){pendingStart=false;listen();}else if(accessory!=null)accessory.connect();}
+ @Override protected void onResume(){super.onResume();if(server==null)scanLenses();if(pendingStart){pendingStart=false;listen();}else if(accessory!=null)accessory.connect();}
  @Override protected void onStart(){super.onStart();visible=true;}
  @Override protected void onStop(){visible=false;stop();super.onStop();}
  void stop(){
