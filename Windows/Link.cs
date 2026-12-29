@@ -110,6 +110,9 @@ sealed class Link
     public volatile Dictionary<string,double> Live=new();
     public long Bytes;
     public int Received;
+    public volatile int ModeBits=-1;
+    public Action? ModesChanged;
+    void SetModes(int value){ModeBits=value;ModesChanged?.Invoke();}
     public int Latency=>rtt;
     public string Connected=>active==null?"":usb?"USB":"Wi-Fi";
     public string Message=>mux+"  "+Network;
@@ -218,7 +221,7 @@ sealed class Link
                 if(matching==c){Match="";matching=null;}
                 if(shutdown.IsCancellationRequested||active!=null&&(!wired||usb))return;
                 Address=wired?"USB":((IPEndPoint)c.Client.RemoteEndPoint!).Address.ToString();
-                active?.Close();active=c;usb=wired;rtt=-1;
+                active?.Close();active=c;usb=wired;rtt=-1;SetModes(-1);
             }
             long lastVideo=Environment.TickCount64;var outgoing=Task.Run(async()=>{
                 try{
@@ -242,6 +245,11 @@ sealed class Link
                     using var deadline=CancellationTokenSource.CreateLinkedTokenSource(ct);deadline.CancelAfter(15000);
                     byte[] data=await wire.Read(deadline.Token);
                     if(data[0]==5&&data.Length==9)rtt=(int)(Environment.TickCount64-BitConverter.ToInt64(data,1));
+                    else if(data[0]==12&&data.Length is >=2 and <=7){
+                        if(int.TryParse(Encoding.ASCII.GetString(data,1,data.Length-1),System.Globalization.NumberStyles.None,System.Globalization.CultureInfo.InvariantCulture,out int mask)&&mask<262144){
+                            lock(gate){if(active==c)SetModes(mask);}
+                        }
+                    }
                     else if(data[0]==7&&data.Length<=4096)Remote?.Invoke(data[1..]);
                     else if(data[0]==8&&data.Length<=4096){
                         try{Live=JsonSerializer.Deserialize<Dictionary<string,double>>(data.AsSpan(1))??new();}catch(JsonException){}
@@ -259,7 +267,7 @@ sealed class Link
         }catch(Exception e) when(e is IOException or CryptographicException or SocketException or OperationCanceledException or ObjectDisposedException or InvalidDataException or ArgumentException){}
         finally{lock(gate){
             if(matching==c){Match="";matching=null;}
-            if(active==c){active=null;AudioStop?.Invoke();Live=new();usb=false;rtt=-1;Report="";Address="";}
+            if(active==c){active=null;SetModes(-1);AudioStop?.Invoke();Live=new();usb=false;rtt=-1;Report="";Address="";}
         }}
     }
 }

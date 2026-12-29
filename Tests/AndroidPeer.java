@@ -8,6 +8,7 @@ public class AndroidPeer {
         Wire w=new Wire(socket);
         Files.write(Paths.get("match.txt"),w.pair().getBytes(StandardCharsets.UTF_8));
         w.confirm();
+        w.send(new byte[]{12,'4','1','2','4'});
         byte[] command=w.read();
         if(command[0]!=4||command[1]!=42)throw new AssertionError();
         w.send(new byte[]{3,0,0,(byte)187,(byte)128,1,2});

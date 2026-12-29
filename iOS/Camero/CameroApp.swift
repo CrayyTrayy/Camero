@@ -33,14 +33,20 @@ final class Model: ObservableObject {
         dark = false
     }
     @Published var settings = (try? JSONDecoder().decode(Settings.self,from: UserDefaults.standard.data(forKey:"settings") ?? Data())) ?? Settings()
+    @Published var modes = CaptureModes()
+    var lenses:[String] { CaptureModes.lenses.filter { modes.available($0) } }
+    var heights:[Int] { CaptureModes.heights.filter { modes.available(settings.lens,$0) } }
+    var rates:[Int] { CaptureModes.rates.filter { modes.available(settings.lens,settings.height,$0) } }
     @Published var actual:[String:Double] = [:]
     func sync(_ send:Bool = true) {
+        settings = modes.fit(settings)
         guard let data = try? JSONEncoder().encode(settings) else {return}
         UserDefaults.standard.set(data,forKey:"settings")
         if send && paired { capture.change(settings);link.send(Data([7])+data) }
     }
     init() {
         capture = Capture(link: link)
+        capture.foundModes = { [weak self] table in DispatchQueue.main.async { self?.modes = table } }
         capture.received = { [weak self] value in DispatchQueue.main.async { self?.settings = value; self?.sync(false) } }
         capture.telemetry = { [weak self] values in DispatchQueue.main.async { self?.actual = values } }
         link.showCode = { [weak self] code in DispatchQueue.main.async { if !code.isEmpty { self?.unlockControls() }; self?.code = code } }
@@ -166,17 +172,17 @@ struct Home: View {
             Text(note).font(.caption)
             Group{
                 LazyVGrid(columns:[GridItem(.adaptive(minimum:108))]){
-                    ForEach([720,1080,2160],id:\.self){h in
+                    ForEach(model.heights,id:\.self){h in
                         pill(h==2160 ? "4K" : "\(h)p",model.settings.height==h){model.settings.height=h;model.sync()}
                     }
-                    ForEach([30,60],id:\.self){fps in
+                    ForEach(model.rates,id:\.self){fps in
                         pill("\(fps) к/с",model.settings.fps==fps){model.settings.fps=fps;model.sync()}
                     }
                 }
             }
             Group{
                 LazyVGrid(columns:[GridItem(.adaptive(minimum:108))]){
-                    ForEach(["back","wide","front"],id:\.self){lens in
+                    ForEach(model.lenses,id:\.self){lens in
                         pill(lens=="back" ? "Основна" : lens=="wide" ? "Надширока" : "Передня",model.settings.lens==lens){model.settings.lens=lens;model.sync()}
                     }
                     pill("Мікрофон",model.settings.mic){model.settings.mic.toggle();model.sync()}

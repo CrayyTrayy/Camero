@@ -1,54 +1,58 @@
 <p align="center">
   <img src="iOS/Camero/Assets.xcassets/AppIcon.appiconset/Camero.png" width="88" alt="Camero">
 </p>
-<h1 align="center">Camero</h1>
-<p align="center"><strong>Використовуйте iPhone або Android як вебкамеру та мікрофон для Windows.</strong></p>
+<h1 align="center">Camero Studio</h1>
+<p align="center"><strong>Камера й мікрофон телефона для Windows</strong><br>iPhone та Android · USB та Wi-Fi · До 4K і 60 кадрів/с на сумісних пристроях</p>
 <p align="center">
-  <a href="https://github.com/CrayyTrayy/Camero/releases/latest">Завантажити</a> ·
-  <a href="README-UA.md">Windows та iPhone</a> ·
-  <a href="Android/README-UA.md">Android</a> ·
-  <a href="https://github.com/CrayyTrayy/Camero/releases">Усі версії</a>
+  <a href="https://github.com/CrayyTrayy/Camero/releases/latest"><strong>Завантажити Camero</strong></a> ·
+  <a href="README-UA.md">Інструкція</a> ·
+  <a href="https://github.com/CrayyTrayy/Camero/releases">Історія версій</a>
 </p>
 
-![Camero Studio для Windows. Перегляд, керування камерою та показники потоку](docs/studio.png)
+![Головне вікно Camero Studio у Windows з параметрами камери та кнопкою віддзеркалення](docs/studio.png)
 
-## Початок роботи
+## Встановлення
 
-Встановіть **Camero Studio** на ПК та застосунок на телефоні. Для передачі відео через локальну мережу не потрібні браузер чи обліковий запис Camero.
-
-| Пристрій | Завантажити | Підключення |
+| Пристрій | Завантаження | Як підключити |
 | --- | --- | --- |
-| Windows 10/11 x64 | [Інсталятор EXE](https://github.com/CrayyTrayy/Camero/releases/latest/download/Camero-Setup-x64.exe) | Реєструє віртуальну камеру DirectShow |
-| iPhone · iOS 17.4+ | [IPA для AltStore](https://github.com/CrayyTrayy/Camero/releases/latest/download/Camero-unsigned.ipa) | USB з драйверами Apple або Wi-Fi |
-| Android 10+ · тестова версія | [Встановити APK](https://github.com/CrayyTrayy/Camero/releases/latest/download/Camero.apk) | Wi-Fi або USB-модем |
+| Windows 10/11 x64 | [Інсталятор EXE](https://github.com/CrayyTrayy/Camero/releases/latest/download/Camero-Setup-x64.exe) | Встановіть Camero Studio разом із віртуальною камерою |
+| iPhone · iOS 17.4+ | [IPA для AltStore](https://github.com/CrayyTrayy/Camero/releases/latest/download/Camero-unsigned.ipa) | USB із драйверами Apple або локальна мережа Wi-Fi |
+| Android 10+ · тестова версія | [Застосунок APK](https://github.com/CrayyTrayy/Camero/releases/latest/download/Camero.apk) | Wi-Fi або [USB-модем](Android/README-UA.md) |
 
-1. Відкрийте Camero на ПК й телефоні. Для першої перевірки виберіть **1080p · 30 к/с**.
-2. На телефоні натисніть **Підключити** та дозвольте доступ до камери. Підтвердьте з’єднання, лише якщо коди на екранах збігаються.
-3. В OBS додайте пристрій захоплення відео або відкрийте налаштування відео в Discord. Виберіть **Camero Camera**.
+1. Запустіть Camero на обох пристроях. На iPhone режим **Авто** надає пріоритет кабелю. Для Android виберіть у Windows **Wi-Fi**, навіть якщо користуєтеся USB-модемом.
+2. На телефоні натисніть **Підключити**, дозвольте доступ до камери й звірте код із ПК. Для передавання відео інтернет не потрібен.
+3. У Discord, OBS чи Zoom виберіть **Camero Camera**. Кнопка **↔** у нижній панелі віддзеркалює перегляд і віртуальну камеру.
 
-> [!TIP]
-> Для Android вибирайте **Wi-Fi** у Windows навіть із кабелем. USB-модем створює локальну мережу. Режим **USB** у Camero Studio призначений для iPhone.
+## Формати залежать від об’єктива
 
-## Керування з ПК
+Починаючи з **v1.0.9**, телефон передає список доступних режимів. Спочатку виберіть об’єктив, потім роздільність і частоту кадрів. Якщо основна камера підтримує 4K лише при 30 кадрах/с, у режимі 4K кнопка 60 зникне. Якщо передня камера не підтримує 4K, для неї цієї кнопки не буде.
 
-<img align="right" src="docs/microphone.png" width="224" alt="Панель мікрофона Camero Studio">
+> [!IMPORTANT]
+> Для автоматичного визначення оновіть **обидві програми**. Зі старим застосунком на телефоні доступний режим «Показати вручну». NV12 та RGB24 — формати виходу Windows. На фактичну плавність також впливають освітлення, нагрівання, мережа й навантаження ПК.
 
-**Камера.** Вибирайте об’єктив і формат від 720p до 4K. Зберігайте параметри в профілях. Фактичні FPS залежать від камери, мережі та декодера ПК.
+## Мікрофон для Discord та OBS
 
-**Мікрофон.** Увімкніть «iPhone» та «Кабель» на вкладці мікрофона. Відрегулюйте чутливість, шумовий поріг і гучність. Для передачі в інші програми потрібен встановлений Steam Streaming Microphone або сумісний віртуальний кабель. Прослуховування в навушниках вмикається окремо.
+У вкладці **Мікрофон** увімкніть передачу з телефона й віртуальний кабель. Якщо сумісного пристрою немає, натисніть **Встановити VB-CABLE**. Для завантаження стороннього драйвера потрібні інтернет і права адміністратора.
 
-**Запис.** Camero зберігає оригінальне відео H.264 і звук WAV окремими файлами в папці «Відео/Camero».
+| Вихід із Camero | Вхід у Discord або OBS |
+| --- | --- |
+| CABLE Input | CABLE Output |
+| Speakers (Steam Streaming Microphone) | Microphone (Steam Streaming Microphone) |
 
-**Сумісність.** Android поки має менше ручних налаштувань, ніж iPhone. Передачу з фізичного Android-пристрою ще потрібно перевірити. [Можливості й обмеження Android](Android/README-UA.md).
+<details>
+<summary>Показати панель мікрофона</summary>
 
-<br clear="right">
+![Налаштування мікрофона в Camero Studio](docs/microphone.png)
 
-## Вихідний код
+</details>
+
+## Для розробників
 
 | Компонент | Технології | Збірка |
 | --- | --- | --- |
-| [Windows](Windows) та [віртуальна камера](Native) | WinUI 3, C#, C++, DirectShow | [PowerShell](build-windows.ps1) |
+| [Windows](Windows) та [віртуальна камера](Native) | WinUI 3, DirectShow, FFmpeg, D3D11VA | [PowerShell](build-windows.ps1) |
 | [iPhone](iOS) | SwiftUI, AVFoundation, VideoToolbox | [Xcode та XcodeGen](iOS/build.sh) |
 | [Android](Android) | Java, Camera2, MediaCodec | [Android SDK](Android/build.sh) |
 
-[Інструкція зі збірки](README-UA.md#збірка) · [Історія змін](changes) · [Ліцензії залежностей](Native)
+[Збірка з вихідного коду](README-UA.md#збірка) · [Зміни](changes) · [Ліцензії залежностей](Native)
+

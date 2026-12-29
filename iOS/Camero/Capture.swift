@@ -18,6 +18,50 @@ struct Settings: Codable {
     var mic = true
 }
 
+struct CaptureModes {
+    static let lenses = ["back","wide","front"]
+    static let heights = [720,1080,2160]
+    static let rates = [30,60]
+    var bits = 0
+    static func detect() -> CaptureModes {
+        var result = CaptureModes()
+        for (l,lens) in lenses.enumerated() {
+            let kind: AVCaptureDevice.DeviceType = lens == "wide" ? .builtInUltraWideCamera : .builtInWideAngleCamera
+            guard let device = AVCaptureDevice.default(kind,for:.video,position:lens == "front" ? .front : .back) else { continue }
+            for format in device.formats {
+                let size = CMVideoFormatDescriptionGetDimensions(format.formatDescription)
+                guard let h = heights.firstIndex(of:Int(size.height)), Int(size.width) == heights[h]*16/9 else { continue }
+                for (r,rate) in rates.enumerated() {
+                    if format.videoSupportedFrameRateRanges.contains(where: { $0.minFrameRate <= Double(rate) && $0.maxFrameRate >= Double(rate) }) {
+                        result.bits |= 1 << (6*l+2*h+r)
+                    }
+                }
+            }
+        }
+        return result
+    }
+    func available(_ lens:String, _ height:Int = 0, _ rate:Int = 0) -> Bool {
+        guard let l = Self.lenses.firstIndex(of:lens) else { return false }
+        let group = (bits >> (6*l)) & 63
+        if height == 0 { return group != 0 }
+        guard let h = Self.heights.firstIndex(of:height) else { return false }
+        let pair = (group >> (2*h)) & 3
+        if rate == 0 { return pair != 0 }
+        guard let r = Self.rates.firstIndex(of:rate) else { return false }
+        return (pair & (1 << r)) != 0
+    }
+    func fit(_ input:Settings) -> Settings {
+        var s = input
+        guard bits != 0 else { return s }
+        if !available(s.lens) { s.lens = Self.lenses.first(where:{available($0)}) ?? "back" }
+        if !available(s.lens,s.height) {
+            s.height = [1080,720,2160].first(where:{available(s.lens,$0)}) ?? 1080
+        }
+        if !available(s.lens,s.height,s.fps) { s.fps = available(s.lens,s.height,30) ? 30 : 60 }
+        return s
+    }
+}
+
 private enum Failure: String, Error {
     case lens = "Камера недоступна"
     case mode = "Формат недоступний. Спробуйте 1080p30."
@@ -42,6 +86,8 @@ final class Capture: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, AVC
     private var micReady = false
     private var warned = false
     private var videoFailureReported = false
+    private var modes = CaptureModes()
+    var foundModes: (CaptureModes)->Void = {_ in}
     var received: (Settings)->Void = {_ in}
     var telemetry: ([String:Double])->Void = {_ in}
     private var lastTick = 0.0, autoRate = 16.0, faceScale = 1.0, faceX = 0.5, faceY = 0.5
@@ -70,20 +116,30 @@ final class Capture: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, AVC
         link.onConnected = { [weak self] value in self?.connection(value) }
         link.onControl = { [weak self] data in
             guard let settings = try? JSONDecoder().decode(Settings.self, from: data) else { return }
-            self?.received(settings)
-            self?.change(settings)
+            self?.change(settings,fromPC:true)
         }
     }
     private func connection(_ value: Bool) {
         queue.async {
             self.connected = value
+            if value {
+                self.modes = CaptureModes.detect()
+                self.foundModes(self.modes)
+                self.link.send(Data([12]) + Data(String(self.modes.bits).utf8))
+            }
             self.audioLock.withLock { self.audioAllowed = value && self.config.mic }
             if !value { self.shutdown() }
         }
     }
-    func change(_ next: Settings) {
+    func change(_ requested: Settings,fromPC: Bool = false) {
         queue.async {
             guard self.connected else { return }
+            guard self.modes.bits != 0 else { self.report("Немає сумісних режимів камери");return }
+            let next = self.modes.fit(requested)
+            if fromPC { self.received(next) }
+            if next.lens != requested.lens || next.height != requested.height || next.fps != requested.fps {
+                if let json = try? JSONEncoder().encode(next) { self.link.send(Data([7])+json) }
+            }
             guard [720,1080,2160].contains(next.height), [30,60].contains(next.fps),
                   (2...90).contains(next.bitrate) else { return }
             let old = self.config

@@ -117,6 +117,17 @@ public sealed partial class MainWindow:Window {
     }
     await Press(nav[0]);
     var log=new List<string>();
+    // Exercise the same mode controls with a restricted test capability table.
+    vm.link.ModeBits=(1<<2)|(1<<3)|(1<<4)|(1<<12);
+    section=3;Render();
+    Button Option(int row,int col)=>(Button)((StackPanel)((StackPanel)((Border)Cards.Children[row]).Child).Children[1]).Children[col];
+    if(Option(0,1).Visibility!=Visibility.Collapsed||Option(1,0).Visibility!=Visibility.Collapsed)throw new Exception("Unsupported options");
+    await Press(Option(1,2));
+    if(vm.S.fps!=30||Option(2,1).Visibility!=Visibility.Collapsed)throw new Exception("4K30 only");
+    await Press(Option(0,2));
+    if(vm.S.height!=720||Option(1,2).Visibility!=Visibility.Collapsed)throw new Exception("Front 720p only");
+    vm.link.ModeBits=-1;vm.S=new();vm.Restart();section=0;Render();
+    log.Add("Capability fixture: no wide, 4K30, front 720p OK");
     for(int i=0;i<7;i++){
         var pair=(Grid)Cards.Children[i/2];
         var card=(Grid)((Border)pair.Children[i%2]).Child;
@@ -223,9 +234,7 @@ public sealed partial class MainWindow:Window {
         for(int i=1;i<=4;i++){int slot=i;var col=new StackPanel{Spacing=12};col.Children.Add(Text("Профіль 0"+slot,20));var row=Row();
         row.Children.Add(ButtonFor("Зберегти",()=>vm.Preset(slot,true)));row.Children.Add(ButtonFor("Застосувати",()=>vm.Preset(slot,false),"Відновити параметри профілю",true));col.Children.Add(row);Cards.Children.Add(Card(col));}
     }else{
-        Choose("Об’єктив",lenses,Array.IndexOf(new[]{"back","wide","front"},vm.S.lens),i=>{vm.S.lens=new[]{"back","wide","front"}[i];vm.Apply();});
-        Choose("Роздільність",["720p","1080p","4K"],Array.IndexOf(new[]{720,1080,2160},vm.S.height),i=>{vm.S.height=new[]{720,1080,2160}[i];vm.Restart();});
-        Choose("Кадри за секунду",["30","60"],vm.S.fps==30?0:1,i=>{vm.S.fps=i==0?30:60;vm.Restart();});
+        CameraChoices();
         Choose("Вихід",["NV12","RGB24"],vm.Fast?0:1,i=>{vm.Fast=i==0;vm.Restart();});
         Choose("Попередній перегляд",["Так","Ні"],vm.show?0:1,i=>{vm.show=i==0;vm.Frame=null;vm.Apply();});
         Cards.Children.Add(ButtonFor("Заводські налаштування",()=>{vm.Mic.Set(new());vm.SetMirror(false);vm.S=new();vm.Route=0;vm.Fast=vm.show=true;vm.Address="";vm.Restart();vm.Connect();Render();}));
@@ -293,6 +302,38 @@ public sealed partial class MainWindow:Window {
     }catch(Exception e){Cards.Children.Add(Text(e.Message));}
     Cards.Children.Add(Text("В OBS чи Discord виберіть Microphone (Steam Streaming Microphone) або CABLE Output для VB-CABLE."));
     Cards.Children.Add(ButtonFor("Скинути звук",()=>{m.Set(new());Render();}));
+ }
+ void CameraChoices(){
+    var modes=vm.Modes;
+    if(modes.Bits==0){Cards.Children.Add(Text("Телефон не повідомив про сумісні формати."));return;}
+    if(modes.Bits<0){
+        if(vm.link.Connected==""){Cards.Children.Add(Text("Підключіть телефон, щоб побачити доступні об’єктиви й формати."));return;}
+        Cards.Children.Add(Text("Немає даних про камеру. Для автоматичного вибору оновіть Camero на телефоні до 1.0.9 або новішої."));
+        if(!vm.ManualModes){Cards.Children.Add(ButtonFor("Показати вручну",()=>{vm.ManualModes=true;Render();}));return;}
+        modes=new CameraModes(262143);
+    }
+    var refresh=new List<Action>();
+    void Group(string title,string[] labels,Func<int,bool> available,Func<int,bool> active,Action<int> set){
+        var stack=new StackPanel{Spacing=12};stack.Children.Add(Text(title,17));var row=Row();
+        for(int n=0;n<labels.Length;n++){
+            int i=n;
+            var button=ButtonFor(labels[i],()=>{
+                if(!available(i)||active(i))return;
+                set(i);vm.SelectMode();SyncBar();
+                foreach(var update in refresh)update();
+            });
+            button.Padding=new Thickness(10,9,10,9);row.Children.Add(button);
+            refresh.Add(()=>{
+                button.Visibility=available(i)?Visibility.Visible:Visibility.Collapsed;
+                button.Background=active(i)?orange:light;
+            });
+        }
+        stack.Children.Add(row);Cards.Children.Add(Card(stack));
+    }
+    Group("Об’єктив",lenses,i=>modes.Supports(CameraModes.Lenses[i]),i=>vm.S.lens==CameraModes.Lenses[i],i=>vm.S.lens=CameraModes.Lenses[i]);
+    Group("Роздільність",["720p","1080p","4K"],i=>modes.Supports(vm.S.lens,CameraModes.Heights[i]),i=>vm.S.height==CameraModes.Heights[i],i=>vm.S.height=CameraModes.Heights[i]);
+    Group("Кадри за секунду",["30","60"],i=>modes.Supports(vm.S.lens,vm.S.height,CameraModes.Rates[i]),i=>vm.S.fps==CameraModes.Rates[i],i=>vm.S.fps=CameraModes.Rates[i]);
+    foreach(var update in refresh)update();
  }
  void Choose(string label,string[] items,int selected,Action<int> select){
     var c=new StackPanel{Spacing=12};c.Children.Add(Text(label,17));var row=Row();

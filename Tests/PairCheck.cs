@@ -9,5 +9,6 @@ while(!audio.Task.IsCompleted||link.Latency<0){
  await Task.Delay(2,cts.Token);
 }
 if(!File.Exists("match.txt")||File.ReadAllText("match.txt")!=code||!(await audio.Task).SequenceEqual(new byte[]{3,0,0,187,128,1,2}))throw new Exception("pair mismatch");
+if(link.ModeBits!=4124)throw new Exception("capability packet mismatch");
 cts.Cancel();
-Console.WriteLine("PASS Camero Java to .NET pairing, control, audio, ping");
+Console.WriteLine("PASS Camero Java to .NET pairing, camera modes, control, audio, ping");
