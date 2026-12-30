@@ -96,6 +96,8 @@ final class Capture: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, AVC
     private var detecting = false
     private var generation = 0
     private var inFlight = 0, captures = 0
+    private var encoded = 0, encodedFPS = 0.0, encoderEpoch = 0.0
+    private var encoderEpochIDR = 0.0
     private var epoch = 0.0, captureFPS = 0.0
     private func safeGains(_ input: AVCaptureDevice.WhiteBalanceGains, _ d: AVCaptureDevice, manual: Bool) -> AVCaptureDevice.WhiteBalanceGains? {
         let limit = d.maxWhiteBalanceGain
@@ -170,6 +172,7 @@ final class Capture: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, AVC
         link.send(Data([6]) + Data(text.utf8))
     }
     private func shutdown() {
+        encoded = 0; encodedFPS = 0; encoderEpoch = 0; encoderEpochIDR = 0; captureFPS = 0
         generation += 1; inFlight = 0; epoch = 0; captures = 0
         if session.isRunning { session.stopRunning() }
         if let encoder { VTCompressionSessionInvalidate(encoder) }
@@ -268,8 +271,21 @@ final class Capture: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, AVC
         if s.mic && !micReady { notes.append("немає доступу до мікрофона") }
         report((["\(s.height)p · \(s.fps) FPS · H.264",micReady ? "мікрофон увімкнено" : "без звуку"] + notes).joined(separator:" · "))
     }
+    private var ultra60: Bool { config.height == 2160 && config.fps == 60 }
     private func makeEncoder() throws {
-        let spec = [kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder: true] as CFDictionary
+        if ultra60 {
+            do { try createEncoder(fast: true); return }
+            catch {
+                if let encoder { VTCompressionSessionInvalidate(encoder) }
+                encoder = nil
+            }
+        }
+        try createEncoder(fast: false)
+    }
+    private func createEncoder(fast: Bool) throws {
+        var options: [CFString: Bool] = [kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder: true]
+        if fast { options[kVTVideoEncoderSpecification_EnableLowLatencyRateControl] = true }
+        let spec = options as CFDictionary
         let h = Int32(config.height)
         let result = VTCompressionSessionCreate(allocator:nil,width:h*16/9,height:h,codecType:kCMVideoCodecType_H264,encoderSpecification:spec,imageBufferAttributes:nil,compressedDataAllocator:nil,outputCallback:nil,refcon:nil,compressionSessionOut:&encoder)
         guard result == noErr, let enc = encoder else { throw Failure.codec }
@@ -281,6 +297,9 @@ final class Capture: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, AVC
             kVTCompressionPropertyKey_MaxKeyFrameInterval:config.fps,
             kVTCompressionPropertyKey_AverageBitRate:Int(config.bitrate*1_000_000)
         ]
+        if ultra60 {
+            _ = VTSessionSetProperty(enc, key:kVTCompressionPropertyKey_PrioritizeEncodingSpeedOverQuality, value:kCFBooleanTrue)
+        }
         guard VTSessionSetProperties(enc,propertyDictionary:properties as CFDictionary) == noErr,
               VTCompressionSessionPrepareToEncodeFrames(enc) == noErr else { throw Failure.codec }
     }
@@ -296,9 +315,12 @@ final class Capture: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, AVC
         captures += 1
         if now-epoch >= 1 { captureFPS = Double(captures)/(now-epoch); captures = 0; epoch = now }
         if now-lastTick > 0.36 { lastTick = now; adjust(pixel) }
-        guard !link.deferVideo, inFlight < 4 else { return }; inFlight += 1
+        guard !link.deferVideo, inFlight < (ultra60 ? 6 : 4) else { return }
+        inFlight += 1
+        let force = ultra60 && now - encoderEpochIDR >= 1
+        let frameOptions: CFDictionary? = force ? [kVTEncodeFrameOptionKey_ForceKeyFrame:true] as CFDictionary : nil
         let id = generation
-        let result = VTCompressionSessionEncodeFrame(encoder,imageBuffer:pixel,presentationTimeStamp:CMSampleBufferGetPresentationTimeStamp(sampleBuffer),duration:CMTime(value:1,timescale:Int32(config.fps)),frameProperties:nil,infoFlagsOut:nil) { [weak self] status,_,sample in
+        let result = VTCompressionSessionEncodeFrame(encoder,imageBuffer:pixel,presentationTimeStamp:CMSampleBufferGetPresentationTimeStamp(sampleBuffer),duration:CMTime(value:1,timescale:Int32(config.fps)),frameProperties:frameOptions,infoFlagsOut:nil) { [weak self] status,_,sample in
             guard let self else { return }
             self.queue.async {
                 guard self.generation == id else { return }
@@ -310,9 +332,17 @@ final class Capture: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, AVC
                     }
                     return
                 }
+                let stamp = ProcessInfo.processInfo.systemUptime
+                if self.encoderEpoch == 0 { self.encoderEpoch = stamp }
+                else { self.encoded += 1 }
+                if stamp - self.encoderEpoch >= 1 {
+                    self.encodedFPS = Double(self.encoded)/(stamp - self.encoderEpoch)
+                    self.encoded = 0; self.encoderEpoch = stamp
+                }
                 self.link.send(bytes)
             }
         }
+        if force && result == noErr { encoderEpochIDR = now }
         if result != noErr { inFlight = max(0,inFlight-1) }
         if result != noErr && !warned { warned = true; report("Помилка VideoToolbox: \(result)") }
     }
@@ -434,7 +464,7 @@ extension Capture {
             d.unlockForConfiguration()
         }
         let gains = safeGains(d.deviceWhiteBalanceGains,d,manual:false)
-        var values:[String:Double] = ["rotation":Double(turn*90),"capture":captureFPS,"zoom":a.contains("zoom") ? faceScale : Double(d.videoZoomFactor),"focus":Double(d.lensPosition),"bias":Double(d.exposureMode == .custom ? d.exposureTargetOffset : d.exposureTargetBias),"iso":Double(d.iso),"shutter":1/max(0.000001,d.exposureDuration.seconds),"thermal":Double(ProcessInfo.processInfo.thermalState.rawValue),"bitrate":a.contains("bitrate") ? autoRate : config.bitrate,"x":faceX,"y":faceY,"scale":a.contains("zoom") ? faceScale : 1]
+        var values:[String:Double] = ["rotation":Double(turn*90),"capture":captureFPS,"encoded":encodedFPS,"zoom":a.contains("zoom") ? faceScale : Double(d.videoZoomFactor),"focus":Double(d.lensPosition),"bias":Double(d.exposureMode == .custom ? d.exposureTargetOffset : d.exposureTargetBias),"iso":Double(d.iso),"shutter":1/max(0.000001,d.exposureDuration.seconds),"thermal":Double(ProcessInfo.processInfo.thermalState.rawValue),"bitrate":a.contains("bitrate") ? autoRate : config.bitrate,"x":faceX,"y":faceY,"scale":a.contains("zoom") ? faceScale : 1]
         if let gains {
             let t = d.temperatureAndTintValues(for:gains).temperature
             if t.isFinite { values["kelvin"] = Double(t) }
