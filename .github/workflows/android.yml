@@ -54,12 +54,18 @@ jobs:
           tools="$ANDROID_HOME/build-tools/35.0.0"
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
           sdkmanager "system-images;android-33;default;x86_64" "emulator" >/dev/null
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
           echo no | avdmanager create avd -n test -k 'system-images;android-33;default;x86_64' -d pixel_5
+          export ANDROID_AVD_HOME="$(dirname "$(find "$HOME" "$ANDROID_HOME" -name test.ini -print -quit)")"
+          test -f "$ANDROID_AVD_HOME/test.ini"
           "$ANDROID_HOME/emulator/emulator" -avd test -no-snapshot -cores 2 -memory 2048 -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect > /tmp/emulator.log 2>&1 &
           pid=$!
           trap 'kill -9 "$pid" 2>/dev/null || true' EXIT
           keytool -genkeypair -keystore /tmp/test.jks -storepass android -keypass android -alias test -dname CN=Test -keyalg RSA
           "$tools/apksigner" sign --ks /tmp/test.jks --ks-pass pass:android --out /tmp/test.apk Android/build/unsigned.apk
+          sleep 4
+          kill -0 "$pid"
           timeout 90 adb wait-for-device
           for i in {1..90}; do if [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; then break; fi; sleep 2; done
           adb shell input keyevent 82
