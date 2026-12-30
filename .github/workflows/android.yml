@@ -45,11 +45,13 @@ jobs:
           git -c user.name=Camero -c user.email=camero@users.noreply.github.com commit -m 'Android compiler result'
           git push origin HEAD:refs/heads/apk-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT
       - name: Android display checks
+        timeout-minutes: 8
         run: |
           set -eu
           mkdir screens
           sudo chmod 666 /dev/kvm
           tools="$ANDROID_HOME/build-tools/35.0.0"
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
           sdkmanager "system-images;android-33;default;x86_64" "emulator" >/dev/null
           echo no | avdmanager create avd -n test -k 'system-images;android-33;default;x86_64' -d pixel_5
           "$ANDROID_HOME/emulator/emulator" -avd test -no-snapshot -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect > /tmp/emulator.log 2>&1 &
@@ -84,11 +86,12 @@ jobs:
           snap compact
       - if: always()
         run: |
-          adb logcat -d -s AndroidRuntime:E | tail -40 || true
+          "$ANDROID_HOME/platform-tools/adb" logcat -d -s AndroidRuntime:E | tail -40 || true
           tail -8 /tmp/emulator.log || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: screens
           path: screens
+
 
