@@ -47,7 +47,7 @@ final class Stream implements AutoCloseable {
     }catch(Exception e){fail(e);}
  };
  void report(String s){
-    app.runOnUiThread(()->{if(!closed&&app.client==wire.socket)app.state.setText(s);});
+    app.runOnUiThread(()->{if(!closed&&app.client==wire.socket){app.state.setText(s);app.ui.message.setText(s);app.ui.message.setVisibility(s.contains("Camera2")?View.GONE:View.VISIBLE);}});
     try{wire.send(Wire.join(new byte[]{6},s.getBytes(StandardCharsets.UTF_8)));}catch(Exception ex){disconnect();}
  }
  void disconnect(){try{wire.socket.close();}catch(Exception ignored){}}
@@ -239,3 +239,4 @@ final class Stream implements AutoCloseable {
  }
  public void close(){closed=true;disconnect();handler.post(()->{release();thread.quitSafely();});}
 }
+

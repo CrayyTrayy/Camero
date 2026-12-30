@@ -8,6 +8,7 @@ permissions:
   contents: write
 jobs:
   apk:
+    timeout-minutes: 9
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -54,13 +55,15 @@ jobs:
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
           sdkmanager "system-images;android-33;default;x86_64" "emulator" >/dev/null
           echo no | avdmanager create avd -n test -k 'system-images;android-33;default;x86_64' -d pixel_5
-          "$ANDROID_HOME/emulator/emulator" -avd test -no-snapshot -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect > /tmp/emulator.log 2>&1 &
+          "$ANDROID_HOME/emulator/emulator" -avd test -no-snapshot -cores 2 -memory 2048 -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect > /tmp/emulator.log 2>&1 &
+          pid=$!
+          trap 'kill -9 "$pid" 2>/dev/null || true' EXIT
           keytool -genkeypair -keystore /tmp/test.jks -storepass android -keypass android -alias test -dname CN=Test -keyalg RSA
           "$tools/apksigner" sign --ks /tmp/test.jks --ks-pass pass:android --out /tmp/test.apk Android/build/unsigned.apk
-          timeout 150 adb wait-for-device
+          timeout 90 adb wait-for-device
           for i in {1..90}; do if [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; then break; fi; sleep 2; done
           adb shell input keyevent 82
-          adb install /tmp/test.apk
+          timeout 40 adb install /tmp/test.apk
           adb shell settings put system accelerometer_rotation 0
           adb shell wm density 420
           adb shell wm size 1080x2340
@@ -86,12 +89,10 @@ jobs:
           snap compact
       - if: always()
         run: |
-          "$ANDROID_HOME/platform-tools/adb" logcat -d -s AndroidRuntime:E | tail -40 || true
+          timeout 5 "$ANDROID_HOME/platform-tools/adb" logcat -d -s AndroidRuntime:E | tail -40 || true
           tail -8 /tmp/emulator.log || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: screens
           path: screens
-
-

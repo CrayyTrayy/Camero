@@ -16,7 +16,7 @@ final class Studio {
  FrameLayout stage,sheet;
  LinearLayout overlay,home,quick,body,panel,modes,tabs;
  ScrollView scroll;
- TextView title,headline,done,value,hint,profile,hide,link;
+ TextView message,title,headline,done,value,hint,profile,hide,link;
  Button info,settings,network,auto,save,apply;
  int page,index,slot=1;
  boolean live,hidden;
@@ -62,7 +62,7 @@ final class Studio {
     icon(b,glyph);return b;
  }
  void icon(Button b,String s){
-    Bitmap m=Bitmap.createBitmap(d(46),d(46),Bitmap.Config.ARGB_8888);
+    if(s.equals(b.getTag()))return;b.setTag(s);Bitmap m=Bitmap.createBitmap(d(46),d(46),Bitmap.Config.ARGB_8888);
     Canvas c=new Canvas(m);c.scale(m.getWidth()/46f,m.getHeight()/46f);
     Paint p=new Paint(1);p.setColor(Color.WHITE);p.setStyle(Paint.Style.STROKE);p.setStrokeCap(Paint.Cap.ROUND);p.setStrokeWidth(2.3f);
     switch(s){
@@ -113,7 +113,7 @@ final class Studio {
     a.addresses=text("",16,0xffbbbbbb);a.addresses.setMaxWidth(d(440));home.addView(a.addresses);
     a.start=pill("",()->{});home.addView(a.start);
     a.state=text("",14,0xffcccccc);add(home,a.state,4);
-    quick=row();quick.setGravity(CENTER);
+    message=text("",14,-1);message.setBackground(bg(0x99000000,14));add(overlay,message,4);message.setVisibility(View.GONE);quick=row();quick.setGravity(CENTER);
     HorizontalScrollView rail=new HorizontalScrollView(a);rail.setFillViewport(true);rail.addView(quick);add(overlay,rail,0);
     for(String[] pair:new String[][]{{"wide","0.5×"},{"back","1×"},{"front","Передня"}}){
         Button b=pill(pair[1],()->a.edit("lens",pair[0]));a.keys.put(b,new String[]{"lens",pair[0]});
@@ -183,7 +183,17 @@ final class Studio {
     LinearLayout line=row();add(c,line,10);value=text("",27,-1);grow(line,value);value.setOnClickListener(v->input());
     auto=pill("AUTO",()->adjust(current(),!automatic(keys[index])));line.addView(auto);
     circle(line,"Скинути","↺",()->adjust(initial[index],index!=1));
-    scale=new SeekBar(a);scale.setProgressTintList(android.content.res.ColorStateList.valueOf(orange));scale.setThumbTintList(android.content.res.ColorStateList.valueOf(orange));
+    scale=new SeekBar(a){
+      final Paint p=new Paint(1);
+      protected synchronized void onDraw(Canvas c){
+        float y=getHeight()/2f,h=d(10),w=getWidth();
+        p.setColor(0xff101010);c.drawRoundRect(0,y-h,w,y+h,h,h,p);
+        float right=2*h+Math.max(0,w-2*h)*getProgress()/Math.max(1,getMax());
+        p.setColor(isEnabled()?orange:0xff555555);c.drawRoundRect(0,y-h,right,y+h,h,h,p);
+        p.setColor(0x99ffffff);int dots=Math.max(2,(int)(w/d(16)));
+        for(int i=0;i<dots;i++)c.drawCircle(h+(w-2*h)*i/(dots-1),y,d(1),p);
+      }
+    };scale.setPadding(d(10),0,d(10),0);
     c.addView(scale,-1,d(48));
     scale.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
         public void onStartTrackingTouch(SeekBar b){}
@@ -234,7 +244,7 @@ final class Studio {
     boolean enabled=index==6?white:index==4||index==5?manual:index!=3||!manual||automatic("iso")&&automatic("shutter");
     auto.setEnabled(enabled||!on);value.setEnabled(enabled);scale.setEnabled(enabled);
     auto.setBackground(bg(on?orange:0xffcccccc,24));value.setText(on?"Авто":format(current()));
-    scale.setMax((int)Math.round((max[index]-min[index])/step[index]));scale.setProgress((int)Math.round((current()-min[index])/step[index]));
+    scale.setContentDescription(labels[index]);scale.setMax((int)Math.round((max[index]-min[index])/step[index]));scale.setProgress((int)Math.round((current()-min[index])/step[index]));
     hint.setText(enabled?new String[]{"Мбіт/с","Кратність збільшення","Від близького до далекого","Компенсація EV","ISO та витримка перемикаються разом","1/с · залежить від FPS та ISO","Орієнтовна температура у К"}[index]:!live?"Підключіть камеру для перевірки режиму":index==3?"Увімкніть автоматичну витримку":"Ручний режим недоступний");
  }
  void layout(){
@@ -276,7 +286,7 @@ final class Studio {
  }
  void sync(){
     boolean before=live;live=a.active!=null;boolean listening=a.server!=null;
-    if(!live){manual=white=false;restoreLight();}
+    if(!live){message.setVisibility(View.GONE);manual=white=false;restoreLight();}
     title.setText(live?"●  "+(a.client!=null&&a.client.getInetAddress().isLoopbackAddress()?"USB":"Wi-Fi")+" · "+a.params.optInt("height")+"p · "+a.params.optInt("fps"):"●  "+(listening?"ПОШУК ПК":"НЕ ПІДКЛЮЧЕНО"));
     home.setVisibility(live?View.GONE:View.VISIBLE);quick.setVisibility(live?View.VISIBLE:View.GONE);
     ((View)home.getParent()).setVisibility(live?View.INVISIBLE:View.VISIBLE);
@@ -288,3 +298,4 @@ final class Studio {
     select(modes,a.mode);hide.setText("Ховати кнопки через 5 с · "+(prefs.getBoolean("hide",false)?"Так":"Ні"));tune();
  }
 }
+

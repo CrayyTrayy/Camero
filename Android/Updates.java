@@ -1,5 +1,5 @@
 package ua.camero.studio;
-import android.app.AlertDialog;
+
 import android.content.*;
 import android.content.pm.*;
 import android.net.Uri;
@@ -18,7 +18,13 @@ final class Updates {
  static final String name="Camero.apk";
  JSONObject asset;String tag,notes;long build;
  boolean busy;
+ final android.app.Dialog popup;
  final LinearLayout banner;
+ void showPopup(){
+    if(app.isFinishing()||app.isDestroyed()||popup.isShowing())return;
+    popup.show();
+    banner.setAlpha(0);banner.animate().alpha(1).setDuration(180).start();
+ }
  final TextView notice;
  final Button installButton;
  void message(String text){status.setText(text);notice.setText(text);}
@@ -28,19 +34,37 @@ final class Updates {
     status=app.label("Оновлення Camero",14);stack.addView(status);
     action=app.button("Перевірити оновлення",Main.orange);stack.addView(action);
     banner=app.column(0xff252525);
-    banner.setVisibility(android.view.View.GONE);
-    root.addView(banner,1);
+    popup=new android.app.Dialog(app);
+    popup.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+    android.view.Window w=popup.getWindow();
+    w.setBackgroundDrawableResource(android.R.color.transparent);w.setDimAmount(.54f);
+    ScrollView wrap=new ScrollView(app);
+    int space=app.dp(16);wrap.setPadding(space,space,space,space);
+    wrap.addView(banner);popup.setContentView(wrap);
+    android.graphics.drawable.GradientDrawable surface=app.ui.bg(0xff303033,26);
+    surface.setStroke(app.dp(1),0xff111111);banner.setBackground(surface);
+    app.ui.pad(banner,19,19);
+    TextView heading=app.label("Доступне оновлення",20);
+    heading.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);banner.addView(heading);
+    popup.setOnShowListener(d->{
+        w.setLayout(-1,-2);
+        if(android.os.Build.VERSION.SDK_INT>=31)app.ui.stage.setRenderEffect(android.graphics.RenderEffect.createBlurEffect(space,space,android.graphics.Shader.TileMode.CLAMP));
+    });
+    popup.setOnDismissListener(d->{if(android.os.Build.VERSION.SDK_INT>=31)app.ui.stage.setRenderEffect(null);});
+    wrap.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
+        int p=Math.max(space,(r-l-app.dp(390))/2);if(p!=v.getPaddingLeft())v.setPadding(p,space,p,space);
+    });
     notice=app.label("",15);
     notice.setAccessibilityLiveRegion(android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE);
     banner.addView(notice);
     LinearLayout buttons=new LinearLayout(app);
-    banner.addView(buttons);
+    app.ui.add(banner,buttons,12);
     installButton=app.button("Оновити",Main.orange);
     Button later=app.button("Пізніше",0xffc5c5c5);
     buttons.addView(installButton,new LinearLayout.LayoutParams(0,-2,1));
     LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);
     lp.leftMargin=app.dp(8);buttons.addView(later,lp);
-    later.setOnClickListener(v->banner.setVisibility(android.view.View.GONE));
+    later.setOnClickListener(v->popup.dismiss());
     installButton.setOnClickListener(v->action.performClick());
     Button auto=app.button("",0xffc5c5c5);stack.addView(auto);
     showAuto(auto);
@@ -49,15 +73,14 @@ final class Updates {
         if(busy)return;
         if(asset==null){run(false);return;}
         if(app.server!=null){message("Зупиніть передачу перед оновленням");return;}
-        new AlertDialog.Builder(app).setTitle("Camero "+tag).setMessage(notes)
-         .setNegativeButton("Пізніше",null).setPositiveButton("Оновити зараз",(d,n)->{
+        if(!popup.isShowing()){message("Camero "+label());showPopup();return;}
             try{
                 if(!app.getPackageManager().canRequestPackageInstalls()){
                     message("Дозвольте встановлення з Camero й повторіть");
                     app.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+app.getPackageName())));
                 }else run(true);
             }catch(Exception e){message("Перевірте дозвіл на встановлення програм");}
-         }).show();
+
     });
     if(prefs.getBoolean("auto",true))run(false);
  }
@@ -108,9 +131,7 @@ final class Updates {
     for(int i=0;i<list.length();i++){
         JSONObject a=list.getJSONObject(i);
         if(name.equals(a.getString("name"))&&"uploaded".equals(a.getString("state"))){
-            a.getString("digest");ui(()->{asset=a;message("Доступне оновлення "+label());
-                banner.setAlpha(0f);banner.setVisibility(android.view.View.VISIBLE);
-                banner.animate().alpha(1f).setDuration(180).start();});return;
+            a.getString("digest");ui(()->{asset=a;message("Camero "+label());showPopup();});return;
         }
     }
     throw new IOException();
