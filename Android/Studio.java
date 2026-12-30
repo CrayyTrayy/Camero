@@ -70,18 +70,8 @@ final class Studio {
         p.setStrokeWidth(2.4f);for(int r=6;r<=16;r+=5)c.drawArc(23-r,31-r,23+r,31+r,224,92,false,p);
         p.setStyle(Paint.Style.FILL);c.drawCircle(23,31,1.9f,p);break;
       case "gear":
-        Path gear=new Path();gear.setFillType(Path.FillType.EVEN_ODD);
-        for(int i=0;i<8;i++){
-          for(int j=0;j<4;j++){
-            double theta=Math.toRadians(45*i+new int[]{-15,-9,9,15}[j]);
-            float radius=j==0||j==3?9:12;
-            float x=23+radius*(float)Math.cos(theta),y=23+radius*(float)Math.sin(theta);
-            if(i==0&&j==0)gear.moveTo(x,y);else gear.lineTo(x,y);
-          }
-        }
-        gear.close();
-        p.setStyle(Paint.Style.FILL_AND_STROKE);p.setStrokeJoin(Paint.Join.ROUND);p.setStrokeWidth(.9f);
-        c.drawPath(gear,p);p.setStyle(Paint.Style.FILL);p.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.CLEAR));c.drawCircle(23,23,4.2f,p);break;
+        c.drawCircle(23,23,8,p);c.drawCircle(23,23,3,p);p.setStrokeWidth(4);
+        for(int i=0;i<8;i++){c.drawLine(23,14,23,12,p);c.rotate(45,23,23);}break;
       case "mic":case "mute":
         c.drawRoundRect(19,12,27,26,4,4,p);c.drawArc(15,14,31,30,0,180,false,p);c.drawLine(23,30,23,34,p);
         if(s.equals("mute"))c.drawLine(12,12,34,34,p);break;
