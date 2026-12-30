@@ -161,9 +161,9 @@ struct Home: View {
                 .font(.system(size:compact ? 39:58,weight:.light))
                 .overlay(alignment:.bottomTrailing) {
                     Image(systemName:"iphone").font(.system(size:compact ? 26:38,weight:.regular))
-                        .padding(2).background(Color(white:0.075),in:RoundedRectangle(cornerRadius:5))
+                        .padding(2).background(RoundedRectangle(cornerRadius:5).fill(Color.white).blendMode(.destinationOut))
                         .offset(x:7,y:1)
-                }.foregroundStyle(.white.opacity(0.68)).padding(.bottom,compact ? 4:14)
+                }.compositingGroup().foregroundStyle(.white.opacity(0.68)).padding(.bottom,compact ? 4:14)
             Text(model.paired ? model.state:"Відкрийте Camero Studio на ПК").font(.headline)
             if model.paired {
                 Text("Звірте код на обох пристроях")
