@@ -79,9 +79,9 @@ final class Studio {
             if(i==0&&j==0)gear.moveTo(x,y);else gear.lineTo(x,y);
           }
         }
-        gear.close();gear.addCircle(23,23,4.4f,Path.Direction.CW);
+        gear.close();
         p.setStyle(Paint.Style.FILL_AND_STROKE);p.setStrokeJoin(Paint.Join.ROUND);p.setStrokeWidth(.9f);
-        c.drawPath(gear,p);break;
+        c.drawPath(gear,p);p.setStyle(Paint.Style.FILL);p.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.CLEAR));c.drawCircle(23,23,4.2f,p);break;
       case "mic":case "mute":
         c.drawRoundRect(19,12,27,26,4,4,p);c.drawArc(15,14,31,30,0,180,false,p);c.drawLine(23,30,23,34,p);
         if(s.equals("mute"))c.drawLine(12,12,34,34,p);break;
