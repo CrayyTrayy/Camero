@@ -116,6 +116,12 @@ struct Home: View {
     func icon(_ name:String,_ label:String,_ active:Bool=false,_ action:@escaping ()->Void)->some View {
         Button(action:action) {
             Image(systemName:name).font(.system(size:17,weight:.semibold))
+                .overlay(alignment:.bottomTrailing){
+                    if name=="wifi" {
+                        Image(systemName:"plus.circle.fill").font(.system(size:12))
+                            .background(.black,in:Circle()).offset(x:5,y:4)
+                    }
+                }
                 .foregroundStyle(active ? orange : Color.white)
                 .frame(width:44,height:44).background(.ultraThinMaterial,in:Circle())
                 .overlay(Circle().stroke(.white.opacity(0.14),lineWidth:1))
@@ -140,7 +146,7 @@ struct Home: View {
             } else { icon("questionmark","Довідка"){sheet="Довідка"} }
             icon("gearshape.fill","Налаштування"){sheet="Налаштування"}
             if model.paired {icon("xmark","Зупинити"){model.stop()}}
-            else {icon("wifi.badge.plus","Підключення"){sheet="Підключення"}}
+            else {icon("wifi","Підключення"){sheet="Підключення"}}
         }.padding(.horizontal,16).padding(.vertical,6)
     }
     func welcome(_ compact:Bool)->some View {
@@ -151,14 +157,20 @@ struct Home: View {
     }
     func instructions(_ compact:Bool)->some View {
         VStack(spacing:compact ? 10:22){
-            Image(systemName:"desktopcomputer.and.iphone").font(.system(size:compact ? 36:56,weight:.light)).foregroundStyle(.white.opacity(0.65))
+            Image(systemName:"desktopcomputer")
+                .font(.system(size:compact ? 39:58,weight:.light))
+                .overlay(alignment:.bottomTrailing) {
+                    Image(systemName:"iphone").font(.system(size:compact ? 26:38,weight:.regular))
+                        .padding(2).background(Color(white:0.075),in:RoundedRectangle(cornerRadius:5))
+                        .offset(x:7,y:1)
+                }.foregroundStyle(.white.opacity(0.68)).padding(.bottom,compact ? 4:14)
             Text(model.paired ? model.state:"Відкрийте Camero Studio на ПК").font(.headline)
             if model.paired {
                 Text("Звірте код на обох пристроях")
                 if model.mode != .usb {TimelineView(.periodic(from:.now,by:3)){_ in Text(wifiAddress()).monospacedDigit()}}
                 pill("Зупинити"){model.stop()}
             } else {
-                Text("Під’єднайте iPhone через USB або виберіть Wi-Fi в меню підключення.").foregroundStyle(.secondary)
+                Text("Під’єднайте iPhone через USB або виберіть Wi‑Fi в меню підключення.").foregroundStyle(.white.opacity(0.68)).lineSpacing(4)
                 if model.state != "Готово до підключення" {Text(model.state).font(.footnote).foregroundStyle(orange)}
                 pill("Підключити · "+model.mode.rawValue,true){begin()}.disabled(connecting)
             }
@@ -254,20 +266,30 @@ struct Home: View {
         let value=model.settings[keyPath:s.2]
         let blocked=s.0=="bias" && !model.settings.autoKeys.contains("iso") && !model.settings.autoKeys.contains("shutter")
         return VStack(spacing:14){
-            HStack {Text(s.1).font(.headline); Spacer();icon("xmark","Закрити"){tuning=false}}
+            HStack {Text(s.1).font(.headline); Spacer(); Image(systemName:"arrow.left.arrow.right").font(.caption).foregroundStyle(.secondary).accessibilityHidden(true);icon("xmark","Закрити"){tuning=false}}
             ScrollView(.horizontal,showsIndicators:false){
-                HStack {ForEach(specs.indices,id:\.self){i in pill(specs[i].1,i==selected){selected=i;entry=""}}}
-            }
+                HStack(spacing:6) {
+                    ForEach(specs.indices,id:\.self){i in
+                        Button {selected=i;entry=""} label:{
+                            Text(specs[i].1).font(.system(size:13,weight:.semibold))
+                                .lineLimit(1).minimumScaleFactor(0.72)
+                                .containerRelativeFrame(.horizontal,count:3,spacing:6)
+                                .frame(height:44).background(i==selected ? orange : Color(white:0.77),in:Capsule())
+                                .foregroundStyle(.black)
+                        }.buttonStyle(.plain)
+                    }
+                }.scrollTargetLayout()
+            }.scrollTargetBehavior(.viewAligned)
             VStack(alignment:.leading,spacing:12){
                 HStack{
-                    Button {entry=String(format:"%g",value);editing=true} label: {Text(auto && model.actual[s.0] == nil ? "—" : (s.0=="shutter" ? "1/" : "") + String(format:selected>=4 ? "%.0f":"%.2f",auto ? (model.actual[s.0] ?? value) : value)).font(.system(size:34,weight:.medium,design:.rounded)).lineLimit(1).minimumScaleFactor(0.5).monospacedDigit()
-                        Image(systemName:"pencil").font(.caption)
+                    Button {entry=String(format:"%g",value);editing=true} label: {HStack(spacing:5){Text(auto && model.actual[s.0] == nil ? "—" : (s.0=="shutter" ? "1/" : "") + String(format:selected>=4 ? "%.0f":"%.2f",auto ? (model.actual[s.0] ?? value) : value)).font(.system(size:34,weight:.medium,design:.rounded)).lineLimit(1).minimumScaleFactor(0.5).monospacedDigit()
+                        Image(systemName:"pencil").font(.caption)}
                     }.buttonStyle(.plain).accessibilityLabel("Ввести значення")
                     Spacer()
                     pill("AUTO",auto){
                         if auto {manual(value)}else{model.settings.autoKeys.append(s.0);model.sync()}
                     }
-                    pill("↺"){
+                    icon("arrow.counterclockwise","Скинути параметр"){
                         model.settings[keyPath:s.2]=Settings()[keyPath:s.2]
                         model.settings.autoKeys.removeAll{$0==s.0}
                         if s.0 != "zoom" {model.settings.autoKeys.append(s.0)}
@@ -294,6 +316,10 @@ struct Home: View {
             let wide = g.size.width > g.size.height
             ZStack {
                 Color(white:0.075).ignoresSafeArea()
+                if !online {
+                    RadialGradient(colors:[Color(red:0.26,green:0.28,blue:0.31),Color(white:0.075)],center:.topLeading,startRadius:0,endRadius:g.size.height*0.88)
+                        .ignoresSafeArea().allowsHitTesting(false)
+                }
                 if online {
                     Preview(session:model.capture.session).ignoresSafeArea()
                     Color.clear.ignoresSafeArea().contentShape(Rectangle()).onTapGesture {
