@@ -44,3 +44,51 @@ jobs:
           if test -f "$RUNNER_TEMP/unsigned.apk"; then cp "$RUNNER_TEMP/unsigned.apk" .; git add -f unsigned.apk; fi
           git -c user.name=Camero -c user.email=camero@users.noreply.github.com commit -m 'Android compiler result'
           git push origin HEAD:refs/heads/apk-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT
+      - name: Android display checks
+        run: |
+          set -eu
+          mkdir screens
+          sudo chmod 666 /dev/kvm
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          sdkmanager "system-images;android-33;default;x86_64" "emulator" >/dev/null
+          echo no | avdmanager create avd -n test -k 'system-images;android-33;default;x86_64' -d pixel_5
+          "$ANDROID_HOME/emulator/emulator" -avd test -no-snapshot -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect > /tmp/emulator.log 2>&1 &
+          keytool -genkeypair -keystore /tmp/test.jks -storepass android -keypass android -alias test -dname CN=Test -keyalg RSA
+          "$tools/apksigner" sign --ks /tmp/test.jks --ks-pass pass:android --out /tmp/test.apk Android/build/unsigned.apk
+          timeout 150 adb wait-for-device
+          for i in {1..90}; do if [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; then break; fi; sleep 2; done
+          adb shell input keyevent 82
+          adb install /tmp/test.apk
+          adb shell settings put system accelerometer_rotation 0
+          adb shell wm density 420
+          adb shell wm size 1080x2340
+          adb shell am start -W ua.camero.studio/.Main
+          snap(){ sleep 2; adb exec-out screencap -p > screens/$1.png; adb shell uiautomator dump /sdcard/ui.xml >/dev/null; adb pull /sdcard/ui.xml screens/$1.xml; }
+          tap(){ python3 -c 'import sys,xml.etree.ElementTree as e,re,subprocess; n=next(x for x in e.parse(sys.argv[1]).iter("node") if sys.argv[2] in (x.get("text"),x.get("content-desc"))); a,b,c,d=map(int,re.findall(r"\d+",n.get("bounds"))); subprocess.run(["adb","shell","input","tap",str((a+c)//2),str((b+d)//2)])' screens/$1.xml "$2"; }
+          snap home
+          tap home Налаштування
+          snap settings
+          tap settings "Керування камерою"
+          snap tune
+          adb shell settings put system user_rotation 1
+          snap landscape
+          adb shell input keyevent 4
+          snap wide
+          adb shell settings put system user_rotation 0
+          adb shell wm density 360
+          adb shell wm size 720x1280
+          adb shell settings put system font_scale 1.25
+          sleep 3
+          snap small
+          tap small Налаштування
+          snap compact
+      - if: always()
+        run: |
+          adb logcat -d -s AndroidRuntime:E | tail -40 || true
+          tail -8 /tmp/emulator.log || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screens
+          path: screens
+
