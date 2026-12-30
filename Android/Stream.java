@@ -59,6 +59,10 @@ final class Stream implements AutoCloseable {
     if(index<0||modes.ids[index]==null){release();height=0;report("Недоступна камера · виберіть іншу");return;}
     String id=modes.ids[index];
     chars=manager.getCameraCharacteristics(id);
+    int[] caps=chars.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES);
+    boolean manual=Arrays.stream(caps).anyMatch(v->v==CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_SENSOR);
+    boolean white=Arrays.stream(caps).anyMatch(v->v==CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_POST_PROCESSING);
+    app.runOnUiThread(()->{if(app.active==wire){app.ui.manual=manual;app.ui.white=white;app.ui.tune();}});
     sensor=chars.get(CameraCharacteristics.SENSOR_ORIENTATION);
     MediaFormat format=MediaFormat.createVideoFormat("video/avc",width,height);
     bitrate=rate();format.setInteger(MediaFormat.KEY_BIT_RATE,bitrate);
@@ -125,6 +129,22 @@ final class Stream implements AutoCloseable {
     Range<Integer> ev=chars.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_RANGE);
     Rational step=chars.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_STEP);
     if(ev!=null&&step!=null&&step.doubleValue()>0)b.set(CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION,ev.clamp((int)Math.round((auto("bias")?0:desired.optDouble("bias"))/step.doubleValue())));
+    Range<Integer> sensitivities=chars.get(CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE);
+    Range<Long> times=chars.get(CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE);
+    if(app.ui.manual&&sensitivities!=null&&times!=null&&(!auto("iso")||!auto("shutter"))&&desired.has("iso")&&desired.has("shutter")){
+        long frame=1000000000L/fps;
+        b.set(CaptureRequest.CONTROL_AE_MODE,0);
+        b.set(CaptureRequest.SENSOR_SENSITIVITY,sensitivities.clamp(desired.optInt("iso",200)));
+        b.set(CaptureRequest.SENSOR_FRAME_DURATION,frame);
+        b.set(CaptureRequest.SENSOR_EXPOSURE_TIME,times.clamp(Math.min(frame,1000000000L/Math.max(1,desired.optInt("shutter",120)))));
+    }
+    if(app.ui.white&&!auto("kelvin")&&desired.has("kelvin")){
+        float k=Math.max(2000,Math.min(9000,desired.optInt("kelvin",5000)))/5000f;
+        b.set(CaptureRequest.CONTROL_AWB_MODE,0);
+        b.set(CaptureRequest.COLOR_CORRECTION_MODE,0);
+        b.set(CaptureRequest.COLOR_CORRECTION_GAINS,new RggbChannelVector(1.6f*k,1,1,1.5f/k));
+        b.set(CaptureRequest.COLOR_CORRECTION_TRANSFORM,new ColorSpaceTransform(new int[]{1,1,0,1,0,1,0,1,1,1,0,1,0,1,0,1,1,1}));
+    }
     Rect r=chars.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE);
     double zoom=auto("zoom")?1:Math.max(1,Math.min(chars.get(CameraCharacteristics.SCALER_AVAILABLE_MAX_DIGITAL_ZOOM),desired.optDouble("zoom",1)));
     int dx=(int)((r.width()-r.width()/zoom)/2),dy=(int)((r.height()-r.height()/zoom)/2);

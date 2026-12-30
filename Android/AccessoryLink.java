@@ -48,7 +48,7 @@ final class AccessoryLink implements AutoCloseable {
     }
     void connect(){
         handler.removeCallbacks(probe);
-        if(closed||activity.server==null||manager==null||pipe!=null)return;
+        if(activity.mode==2||closed||activity.server==null||manager==null||pipe!=null)return;
         try{
             UsbAccessory[] list=manager.getAccessoryList();
             if(list==null||list.length==0){
@@ -142,3 +142,4 @@ final class AccessoryLink implements AutoCloseable {
         }
     }
 }
+

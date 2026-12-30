@@ -38,7 +38,7 @@ public class Main extends Activity {
     GradientDrawable bg=new GradientDrawable();bg.setColor(color);bg.setCornerRadius(dp(30));b.setBackground(bg);return b;
  }
  static final int orange=0xffff5714;
- ImageView mark;
+ Studio ui; volatile int mode;
  JSONObject params;
  volatile Wire active;
  volatile DatagramSocket discovery;
@@ -54,8 +54,8 @@ public class Main extends Activity {
     TextView heading=label(title,14);heading.setGravity(Gravity.START);parent.addView(heading);
     LinearLayout row=new LinearLayout(this);parent.addView(row);
     for(int i=0;i<names.length;i++){
-        Button b=button(names[i],orange);b.setTextSize(13);b.setPadding(0,0,0,0);String value=values[i];
-        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(42),1);lp.setMargins(dp(2),0,dp(2),dp(10));row.addView(b,lp);
+        Button b=button(names[i],orange);b.setMinWidth(0);b.setTextSize(13);b.setPadding(0,0,0,0);String value=values[i];
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(dp(2),0,dp(2),dp(10));row.addView(b,lp);
         keys.put(b,new String[]{key,value});b.setOnClickListener(v->edit(key,key.equals("lens")?(Object)value:Integer.valueOf(value)));
     }
  }
@@ -73,13 +73,14 @@ public class Main extends Activity {
         }catch(Exception ignored){}
     },"Camero lenses").start();
  }
+ @Override public void onBackPressed(){if(ui.sheet.getVisibility()==View.VISIBLE)ui.close();else super.onBackPressed();}
  void refresh(){
     for(Map.Entry<Button,String[]> entry:keys.entrySet()){
         String[] pair=entry.getValue();
         if("lens".equals(pair[0]))entry.getKey().setVisibility(Modes.has(availableLenses,pair[1])?View.VISIBLE:View.GONE);
         entry.getKey().getBackground().setTint(params.optString(pair[0]).equals(pair[1])?orange:0xffc5c5c5);
     }
-    mic.setText(audio?"Мікрофон · увімкнено":"Мікрофон · вимкнено");mic.getBackground().setTint(audio?orange:0xffc5c5c5);
+    ui.sync();mic.setText(audio?"Мікрофон · увімкнено":"Мікрофон · вимкнено");mic.getBackground().setTint(audio?orange:0xffc5c5c5);
  }
  void edit(String key,Object value){
     try{params.put(key,value);if(active==null)overrides.add(key);else publish();refresh();}catch(Exception ignored){}
@@ -104,7 +105,7 @@ public class Main extends Activity {
         if(audio!=j.optBoolean("mic",true)){j.put("mic",audio);send=true;}
         params=new JSONObject(j.toString());refresh();
         if(send)publish();
-        if(first)mark.setVisibility(View.GONE);
+
         stream.update(j);
     }catch(Exception e){stream.disconnect();}
  }
@@ -125,36 +126,7 @@ public class Main extends Activity {
  }
  @Override public void onCreate(Bundle bundle){
     super.onCreate(bundle);
-    LinearLayout root=column(0xff171717);
-    root.setOnApplyWindowInsetsListener((v,ins)->{int p=dp(14);v.setPadding(p+ins.getSystemWindowInsetLeft(),p+ins.getSystemWindowInsetTop(),p+ins.getSystemWindowInsetRight(),p+ins.getSystemWindowInsetBottom());return ins;});
-    TextView title=label("◌   C A M E R O",19);title.setGravity(Gravity.START);root.addView(title);
-    ScrollView scroll=new ScrollView(this);scroll.setVerticalScrollBarEnabled(false);
-    LinearLayout stack=column(0xff171717);scroll.addView(stack);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
-    LinearLayout connect=column(0xff101010);stack.addView(connect);
-    state=label("Готово до підключення",16);connect.addView(state);
-    FrameLayout frame=new FrameLayout(this);
-    preview=new TextureView(this);preview.setAlpha(0);frame.addView(preview);
-    mark=new ImageView(this);mark.setImageResource(getApplicationInfo().icon);
-    frame.addView(mark,new FrameLayout.LayoutParams(dp(92),dp(92),Gravity.CENTER));
-    connect.addView(frame,new LinearLayout.LayoutParams(-1,dp(166)));
-    addresses=label("На ПК виберіть USB, Wi-Fi або Авто",14);addresses.setTextIsSelectable(true);connect.addView(addresses);
-    start=button("Підключити",orange);connect.addView(start,new LinearLayout.LayoutParams(-1,dp(48)));
-    stack.addView(label("К А М Е Р А",12));
-    LinearLayout config=column(0xff252525);stack.addView(config);
-    group(config,"Роздільність","height",new String[]{"720p","1080p","4K"},new String[]{"720","1080","2160"});
-    group(config,"Кадри за секунду","fps",new String[]{"30","60"},new String[]{"30","60"});
-    group(config,"Об’єктив","lens",new String[]{"Основна","Надширока","Передня"},new String[]{"back","wide","front"});
-    mic=button("Мікрофон · увімкнено",orange);config.addView(mic,new LinearLayout.LayoutParams(-1,dp(48)));
-    stack.addView(label("USB: виберіть USB на ПК й дозвольте доступ до аксесуара. Wi-Fi: підключіть обидва пристрої до однієї мережі. Якщо код не з’являється, введіть IP телефона в Camero Studio → Підключення.",13));
-    stats=label("",13);connect.addView(stats);
-    usbLog=label("USB · ще немає подій",13);usbLog.setTextIsSelectable(true);
-    Button usbDetails=button("Діагностика USB",0xffc5c5c5);
-    stack.addView(usbDetails);stack.addView(usbLog);usbLog.setVisibility(View.GONE);
-    usbDetails.setOnClickListener(v->usbLog.setVisibility(usbLog.getVisibility()==View.GONE?View.VISIBLE:View.GONE));
-    new Updates(this,stack,root);
-    setContentView(root);
-    try{params=new JSONObject("{\"height\":1080,\"fps\":30,\"lens\":\"back\",\"mic\":true}");}catch(Exception ignored){}
-    refresh();
+    params=Studio.defaults();ui=new Studio(this);ui.mount();refresh();
     start.setOnClickListener(v->{if(server!=null)stop();else if(checkSelfPermission(CAMERA)!=0||audio&&checkSelfPermission(RECORD_AUDIO)!=0)requestPermissions(new String[]{CAMERA,RECORD_AUDIO},1);else listen();});
     mic.setOnClickListener(v->{if(!audio&&checkSelfPermission(RECORD_AUDIO)!=0){requestPermissions(new String[]{RECORD_AUDIO},2);return;}audio=!audio;edit("mic",audio);});
  }
@@ -181,29 +153,33 @@ public class Main extends Activity {
  @Override protected void onStop(){visible=false;stop();super.onStop();}
  void stop(){
     stats.setText("");if(accessory!=null)accessory.stop();
-    ServerSocket old=server;server=null;active=null;mark.setVisibility(View.VISIBLE);
+    ServerSocket old=server;server=null;active=null;ui.sync();
     if(discovery!=null)discovery.close();
     if(multicast!=null&&multicast.isHeld())multicast.release();
     try{if(old!=null)old.close();}catch(Exception ignored){}
     try{if(client!=null)client.close();}catch(Exception ignored){}
     if(dialog!=null)dialog.cancel();
     if(ad!=null)try{nsd.unregisterService(ad);}catch(Exception ignored){}
-    ad=null;preview.setAlpha(0);start.setText("Підключити");state.setText("Готово до підключення");
-    addresses.setText("На ПК виберіть USB, Wi-Fi або Авто");getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    ad=null;preview.setAlpha(0);ui.sync();getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
  }
  void listen(){
     if(server!=null)return;
     try{
-        ServerSocket s=new ServerSocket();s.setReuseAddress(true);s.bind(new InetSocketAddress(18766));server=s;
+        ServerSocket s=new ServerSocket();s.setReuseAddress(true);s.bind(mode==1?new InetSocketAddress("127.0.0.1",18766):new InetSocketAddress(18766));server=s;
         start.setText("Зупинити");getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        ui.sync();
+        new Thread(()->accept(s),"Camero LAN").start();
+        if(mode!=2){
+            if(accessory==null)accessory=new AccessoryLink(this);
+            accessory.connect();
+        }
+        if(mode==1)return;
         try{
             multicast=getSystemService(android.net.wifi.WifiManager.class).createMulticastLock("Camero");
             multicast.acquire();
         }catch(Exception ignored){}
         new Thread(()->discover(s),"Camero discovery").start();
-        new Thread(()->accept(s),"Camero LAN").start();
-        if(accessory==null)accessory=new AccessoryLink(this);
-        accessory.connect();
+
         nsd=(NsdManager)getSystemService(NSD_SERVICE);NsdServiceInfo info=new NsdServiceInfo();
         info.setServiceName("Camero Android");info.setServiceType("_camero4._tcp.");info.setPort(18766);
         ad=new NsdManager.RegistrationListener(){
@@ -217,7 +193,7 @@ public class Main extends Activity {
         List<String> ips=new ArrayList<>();
         for(NetworkInterface net:Collections.list(NetworkInterface.getNetworkInterfaces()))
             for(InetAddress a:Collections.list(net.getInetAddresses()))if(a instanceof Inet4Address&&a.isSiteLocalAddress())ips.add(a.getHostAddress());
-        runOnUiThread(()->{if(server==s&&!addresses.getText().toString().startsWith("USB ·"))addresses.setText("Wi-Fi   ·   "+String.join("   /   ",ips));});
+        runOnUiThread(()->{if(mode!=1&&server==s&&!addresses.getText().toString().startsWith("USB ·"))addresses.setText("Wi-Fi   ·   "+String.join("   /   ",ips));});
     }catch(Exception ignored){}
     byte[] trusted=null;
     String last="Очікування ПК · звірте код на обох пристроях";
@@ -225,7 +201,7 @@ public class Main extends Activity {
         String status=last;runOnUiThread(()->{if(server==s){state.setText(status);preview.setAlpha(0);}});
         try(Socket c=s.accept()){
             if(server!=s)return;
-            client=c;if(!c.getInetAddress().isSiteLocalAddress()&&!c.getInetAddress().isLoopbackAddress())continue;
+            if(mode==2&&c.getInetAddress().isLoopbackAddress())continue;client=c;if(!c.getInetAddress().isSiteLocalAddress()&&!c.getInetAddress().isLoopbackAddress())continue;
             boolean usb=c.getInetAddress().isLoopbackAddress();
             if(usb)runOnUiThread(()->trace("USB · локальний канал відкрито"));
             Wire wire=new Wire(c);String code=wire.pair();
@@ -252,7 +228,7 @@ public class Main extends Activity {
                 }
             }
         }catch(Exception ex){last=(trusted==null?"Очікування ПК":"Відновлення зв’язку")+" · "+ex.getClass().getSimpleName();}
-        finally{if(server==s){client=null;active=null;runOnUiThread(()->{mark.setVisibility(View.VISIBLE);if(dialog!=null)dialog.dismiss();});}}
+        finally{if(server==s){client=null;active=null;runOnUiThread(()->{ui.sync();if(dialog!=null)dialog.dismiss();});}}
     }
  }
 }
