@@ -18,25 +18,45 @@ final class Updates {
  static final String name="Camero.apk";
  JSONObject asset;String tag,notes;long build;
  boolean busy;
- Updates(Main activity,LinearLayout stack){
+ final LinearLayout banner;
+ final TextView notice;
+ final Button installButton;
+ void message(String text){status.setText(text);notice.setText(text);}
+ String label(){return tag+(build>0?" · збірка "+build:"");}
+ Updates(Main activity,LinearLayout stack,LinearLayout root){
     app=activity;prefs=app.getSharedPreferences("updates",0);
     status=app.label("Оновлення Camero",14);stack.addView(status);
     action=app.button("Перевірити оновлення",Main.orange);stack.addView(action);
+    banner=app.column(0xff252525);
+    banner.setVisibility(android.view.View.GONE);
+    root.addView(banner,1);
+    notice=app.label("",15);
+    notice.setAccessibilityLiveRegion(android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE);
+    banner.addView(notice);
+    LinearLayout buttons=new LinearLayout(app);
+    banner.addView(buttons);
+    installButton=app.button("Оновити",Main.orange);
+    Button later=app.button("Пізніше",0xffc5c5c5);
+    buttons.addView(installButton,new LinearLayout.LayoutParams(0,-2,1));
+    LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);
+    lp.leftMargin=app.dp(8);buttons.addView(later,lp);
+    later.setOnClickListener(v->banner.setVisibility(android.view.View.GONE));
+    installButton.setOnClickListener(v->action.performClick());
     Button auto=app.button("",0xffc5c5c5);stack.addView(auto);
     showAuto(auto);
     auto.setOnClickListener(v->{prefs.edit().putBoolean("auto",!prefs.getBoolean("auto",true)).apply();showAuto(auto);});
     action.setOnClickListener(v->{
         if(busy)return;
         if(asset==null){run(false);return;}
-        if(app.server!=null){status.setText("Зупиніть передачу перед оновленням");return;}
+        if(app.server!=null){message("Зупиніть передачу перед оновленням");return;}
         new AlertDialog.Builder(app).setTitle("Camero "+tag).setMessage(notes)
          .setNegativeButton("Пізніше",null).setPositiveButton("Оновити зараз",(d,n)->{
             try{
                 if(!app.getPackageManager().canRequestPackageInstalls()){
-                    status.setText("Дозвольте встановлення з Camero й повторіть");
+                    message("Дозвольте встановлення з Camero й повторіть");
                     app.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+app.getPackageName())));
                 }else run(true);
-            }catch(Exception e){status.setText("Перевірте дозвіл на встановлення програм");}
+            }catch(Exception e){message("Перевірте дозвіл на встановлення програм");}
          }).show();
     });
     if(prefs.getBoolean("auto",true))run(false);
@@ -44,16 +64,16 @@ final class Updates {
  void showAuto(Button b){b.setText("Автоперевірка · "+(prefs.getBoolean("auto",true)?"так":"ні"));}
  void ui(Runnable work){app.runOnUiThread(()->{if(!app.isDestroyed()&&!app.isFinishing())work.run();});}
  void run(boolean install){
-    busy=true;action.setEnabled(false);status.setText(install?"Завантаження…":"Перевірка GitHub…");
+    busy=true;action.setEnabled(false);installButton.setEnabled(false);message(install?"Завантаження…":"Перевірка GitHub…");
     new Thread(()->{
         try{if(install)download();else check();}
-        catch(Exception e){ui(()->{asset=null;status.setText(e instanceof SecurityException?"Перевірка APK не пройдена":"Оновлення недоступні · перевірте інтернет і доступ до GitHub");});}
-        finally{ui(()->{busy=false;action.setEnabled(true);action.setText(asset==null?"Перевірити оновлення":"Оновити до "+tag);});}
+        catch(Exception e){ui(()->{asset=null;message(e instanceof SecurityException?"Перевірка APK не пройдена":"Оновлення недоступні · перевірте інтернет і доступ до GitHub");});}
+        finally{ui(()->{busy=false;action.setEnabled(true);installButton.setEnabled(true);installButton.setText(asset==null?"Повторити":"Оновити");action.setText(asset==null?"Перевірити оновлення":"Оновити до "+label());});}
     },"Camero updates").start();
  }
  void fetch(String url,OutputStream out,long size)throws Exception{
     HttpURLConnection c=(HttpURLConnection)new URL(url).openConnection();
-    c.setRequestProperty("User-Agent","Camero-Android");c.setConnectTimeout(12000);c.setReadTimeout(25000);
+    c.setUseCaches(false);c.setRequestProperty("User-Agent","Camero-Android");c.setConnectTimeout(12000);c.setReadTimeout(25000);
     try{
         if(c.getResponseCode()!=200||!"https".equals(c.getURL().getProtocol()))throw new IOException();
         try(InputStream in=c.getInputStream()){
@@ -62,7 +82,7 @@ final class Updates {
                 total+=n;if(total>(size>0?size:1048576))throw new IOException();
                 out.write(b,0,n);
                 if(size>0&&total*100/size!=percent){
-                    percent=(int)(total*100/size);String text="Завантажено "+percent+" %";ui(()->status.setText(text));
+                    percent=(int)(total*100/size);String text="Завантажено "+percent+" %";ui(()->message(text));
                 }
             }
             if(size>0&&total!=size)throw new IOException();
@@ -82,13 +102,15 @@ final class Updates {
     String[] next=tag.substring(1).split("\\."),now=current.versionName.split("\\.");
     int cmp=0;for(int i=0;i<3&&cmp==0;i++)cmp=Integer.compare(Integer.parseInt(next[i]),Integer.parseInt(now[i]));
     if(cmp<0||cmp==0&&build<=current.getLongVersionCode()){
-        ui(()->status.setText("Встановлено актуальну версію "+current.versionName));return;
+        ui(()->message("Встановлено актуальну версію "+current.versionName));return;
     }
     JSONArray list=r.getJSONArray("assets");
     for(int i=0;i<list.length();i++){
         JSONObject a=list.getJSONObject(i);
         if(name.equals(a.getString("name"))&&"uploaded".equals(a.getString("state"))){
-            a.getString("digest");ui(()->{asset=a;status.setText("Доступна нова збірка "+tag);android.widget.Toast.makeText(app,"Доступна Camero "+tag,Toast.LENGTH_LONG).show();});return;
+            a.getString("digest");ui(()->{asset=a;message("Доступне оновлення "+label());
+                banner.setAlpha(0f);banner.setVisibility(android.view.View.VISIBLE);
+                banner.animate().alpha(1f).setDuration(180).start();});return;
         }
     }
     throw new IOException();
@@ -111,10 +133,10 @@ final class Updates {
         if(!tmp.renameTo(UpdateFile.file(app)))throw new IOException();
         ui(()->{
             try{
-                if(!app.visible||app.server!=null){status.setText("Повторіть оновлення після зупинки передачі");return;}
+                if(!app.visible||app.server!=null){message("Повторіть оновлення після зупинки передачі");return;}
                 app.startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(UpdateFile.URI,UpdateFile.MIME).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
-                status.setText("Підтвердьте встановлення в Android");
-            }catch(Exception e){status.setText("Не вдалося запустити інсталятор");}
+                message("Підтвердьте встановлення в Android");
+            }catch(Exception e){message("Не вдалося запустити інсталятор");}
         });
     }finally{tmp.delete();}
  }

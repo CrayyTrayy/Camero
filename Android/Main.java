@@ -151,7 +151,7 @@ public class Main extends Activity {
     Button usbDetails=button("Діагностика USB",0xffc5c5c5);
     stack.addView(usbDetails);stack.addView(usbLog);usbLog.setVisibility(View.GONE);
     usbDetails.setOnClickListener(v->usbLog.setVisibility(usbLog.getVisibility()==View.GONE?View.VISIBLE:View.GONE));
-    new Updates(this,stack);
+    new Updates(this,stack,root);
     setContentView(root);
     try{params=new JSONObject("{\"height\":1080,\"fps\":30,\"lens\":\"back\",\"mic\":true}");}catch(Exception ignored){}
     refresh();
