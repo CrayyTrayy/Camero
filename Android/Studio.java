@@ -67,8 +67,8 @@ final class Studio {
     Paint p=new Paint(1);p.setColor(Color.WHITE);p.setStyle(Paint.Style.STROKE);p.setStrokeCap(Paint.Cap.ROUND);p.setStrokeWidth(2.3f);
     switch(s){
       case "wifi":
-        for(int r=6;r<22;r+=7)c.drawArc(23-r,32-r,23+r,32+r,228,84,false,p);
-        c.drawPoint(23,32,p);c.drawLine(30,29,38,29,p);c.drawLine(34,25,34,33,p);break;
+        p.setStrokeWidth(2.4f);for(int r=6;r<=16;r+=5)c.drawArc(23-r,31-r,23+r,31+r,224,92,false,p);
+        p.setStyle(Paint.Style.FILL);c.drawCircle(23,31,1.9f,p);break;
       case "gear":
         c.drawCircle(23,23,8,p);c.drawCircle(23,23,3,p);p.setStrokeWidth(4);
         for(int i=0;i<8;i++){c.drawLine(23,14,23,12,p);c.rotate(45,23,23);}break;
@@ -204,7 +204,7 @@ final class Studio {
     action(c,"Усе автоматично",()->a.edit("autoKeys",new JSONArray(Arrays.asList(keys))));
  }
  void select(LinearLayout line,int k){
-    for(int i=0;i<line.getChildCount();i++){Button b=(Button)line.getChildAt(i);LinearLayout.LayoutParams lp=(LinearLayout.LayoutParams)b.getLayoutParams();lp.leftMargin=i==0?0:d(6);b.setLayoutParams(lp);b.setBackground(bg(i==k?orange:0xff38383a,24));b.setTextColor(i==k?Color.BLACK:Color.WHITE);}
+    for(int i=0;i<line.getChildCount();i++){Button b=(Button)line.getChildAt(i);LinearLayout.LayoutParams lp=(LinearLayout.LayoutParams)b.getLayoutParams();lp.leftMargin=i==0?0:d(line==tabs?8:6);b.setLayoutParams(lp);b.setBackground(bg(i==k?orange:0xff38383a,24));b.setTextColor(i==k?Color.BLACK:Color.WHITE);}
  }
  void restore(JSONObject j){
     try{
@@ -298,5 +298,3 @@ final class Studio {
     select(modes,a.mode);hide.setText("Ховати кнопки через 5 с · "+(prefs.getBoolean("hide",false)?"Так":"Ні"));tune();
  }
 }
-
-
