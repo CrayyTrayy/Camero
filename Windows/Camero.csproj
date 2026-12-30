@@ -2,7 +2,7 @@
 
   <PropertyGroup><DefaultItemExcludes>$(DefaultItemExcludes);.nuget/**;.dotnet/**;.templateengine/**;CameroPC/**</DefaultItemExcludes>
     <OutputType>Exe</OutputType><Version>1.0.14</Version>
-    <WindowsBuild>1</WindowsBuild>
+    <WindowsBuild>2</WindowsBuild>
     <AssemblyVersion>$(Version).$(WindowsBuild)</AssemblyVersion>
     <FileVersion>$(Version).$(WindowsBuild)</FileVersion>
     <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>

@@ -20,7 +20,9 @@ public sealed partial class MainWindow {
     TextBlock? updateText;
     void StatusUpdate(string message){
         updateMessage=message;
-        if(!exited&&updateText!=null)updateText.Text=message;
+        if(exited)return;
+        if(updateText!=null)updateText.Text=message;
+        UpdateNotice.Text=message;
     }
     void UpdateControls(){
         var group=new StackPanel{Spacing=9};
@@ -69,20 +71,21 @@ public sealed partial class MainWindow {
     }
     async void CheckRelease(bool automatic){
         if(updating||exited||(automatic&&File.Exists(disabled)))return;
-        updating=true;StatusUpdate("Перевірка GitHub…");
+        updating=true;InstallBanner.IsEnabled=false;StatusUpdate("Перевірка GitHub…");
         try{
             var item=await Latest(current);
             if(exited)return;
             pending=item is {} r?new(r.Tag,r.Notes,r.Bytes,r.Digest,r.Build):null;
             StatusUpdate(pending==null?Installed+" · актуальна":"Доступне оновлення "+pending.Label);
-            if(pending!=null)Title="Camero Studio · "+updateMessage;
+            UpdateBanner.Visibility=pending==null?Visibility.Collapsed:Visibility.Visible;
+            Title=pending==null?"Camero Studio":"Camero Studio · "+updateMessage;
         }catch(Exception){StatusUpdate("Не вдалося перевірити оновлення. Перевірте доступ до GitHub.");}
-        finally{updating=false;if(!exited&&section==3)Render();}
+        finally{updating=false;if(!exited){InstallBanner.IsEnabled=true;if(section==3)Render();}}
     }
     async void DownloadSetup(ReleaseInfo release){
         if(updating||exited)return;
         if(vm.Recording||vm.link.Connected!=""){StatusUpdate("Зупиніть запис і від’єднайте телефон перед оновленням");return;}
-        updating=true;
+        updating=true;InstallBanner.IsEnabled=false;LaterBanner.IsEnabled=false;
         string path=Path.Combine(Path.GetTempPath(),"Camero-"+Guid.NewGuid().ToString("N")+".exe");
         bool started=false;
         try{
@@ -111,6 +114,10 @@ public sealed partial class MainWindow {
             if(started)Close();else StatusUpdate("Інсталятор не запущено");
         }catch(InvalidDataException){StatusUpdate("Перевірку інсталятора не пройдено");}
         catch(Exception){StatusUpdate("Оновлення скасовано або GitHub недоступний");}
-        finally{updating=false;if(!started)try{File.Delete(path);}catch(IOException){}}
+        finally{
+            updating=false;
+            if(!exited){InstallBanner.IsEnabled=true;LaterBanner.IsEnabled=true;}
+            if(!started)try{File.Delete(path);}catch(IOException){}catch(UnauthorizedAccessException){}
+        }
     }
 }

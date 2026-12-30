@@ -98,6 +98,8 @@ public sealed partial class MainWindow:Window {
     };
     vm.Restart();if(!Environment.GetCommandLineArgs().Contains("--screens"))vm.Connect();Render();timer.Tick+=(_,_)=>Tick();timer.Start();vm.OnFrame=Present;if(section==4)ScanAudio();
     tray=new Tray(this);
+    InstallBanner.Click+=(_,_)=>{if(pending is {} release)DownloadSetup(release);};
+    LaterBanner.Click+=(_,_)=>UpdateBanner.Visibility=Visibility.Collapsed;
     if(!Environment.GetCommandLineArgs().Contains("--screens"))CheckRelease(true);
     Closed+= (_,_)=>{exited=true;tray.Dispose();vm.OnFrame=null;timer.Stop();vm.Dispose();};
  }
