@@ -82,7 +82,7 @@ final class Model: ObservableObject {
 }
 
 private let orange = Color(red:1,green:87/255,blue:20/255)
-private let panel = Color(white:37/255)
+private let panel = Color.black.opacity(0.28)
 private let specs:[(String,String,WritableKeyPath<Settings,Double>,Double,Double,Double,String)] = [
 ("bitrate","Бітрейт",\.bitrate,2,90,1,"Мбіт/с · AUTO реагує на чергу передачі"),
 ("zoom","Зум",\.zoom,1,8,0.1,"AUTO кадрує найбільше обличчя на ПК"),
@@ -96,30 +96,147 @@ struct Home: View {
     @Environment(\.scenePhase) private var phase
     @State private var suspended = false
     @State private var confirmLock = false
-    @FocusState private var editing: Bool
+    @State private var editing = false
     @State private var selected = 0
     @State private var entry = ""
     @State private var slot = 1
     @State private var note = ""
     func pill(_ title:String,_ active:Bool=false,_ action:@escaping ()->Void)-> some View {
-        Button(action:action){Text(title).font(.system(size:13,weight:.semibold)).padding(.horizontal,13).frame(minHeight:38).background(active ? orange : Color(white:0.77)).foregroundStyle(.black).clipShape(Capsule())}.buttonStyle(.plain)
+        Button(action:action){Text(title).font(.system(size:13,weight:.semibold)).padding(.horizontal,13).frame(minHeight:44).background(active ? orange : Color(white:0.77)).foregroundStyle(.black).clipShape(Capsule())}.buttonStyle(.plain)
     }
-    func camera(_ landscape: Bool, height: CGFloat) -> some View {
-        VStack(spacing:12) {
-            HStack {Image(systemName:"circle.dotted").foregroundStyle(orange);Text("CAMERO").tracking(3);Spacer();Text(model.state).font(.caption)}
+    @State private var sheet = ""
+    @State private var tuning = false
+    @State private var hidden = false
+    @State private var connecting = false
+    @State private var reset = false
+    @AppStorage("hideOverlay") private var hideOverlay = false
+    @State private var activity = 0
+    private var online:Bool { model.paired && model.state.hasSuffix("· підключено") }
+    private var channel:String { model.state.hasPrefix("USB") ? "USB" : "Wi-Fi" }
+    func icon(_ name:String,_ label:String,_ active:Bool=false,_ action:@escaping ()->Void)->some View {
+        Button(action:action) {
+            Image(systemName:name).font(.system(size:17,weight:.semibold))
+                .foregroundStyle(active ? orange : Color.white)
+                .frame(width:44,height:44).background(.ultraThinMaterial,in:Circle())
+                .overlay(Circle().stroke(.white.opacity(0.14),lineWidth:1))
+        }.buttonStyle(.plain).accessibilityLabel(label)
+    }
+    func begin(){
+        guard !connecting else {return}
+        sheet="";connecting=true
+        Task {await model.connect();connecting=false}
+    }
+    private var header:some View {
+        HStack(spacing:8){
+            Circle().fill(online ? orange : Color.secondary).frame(width:8,height:8)
+            Text(online ? channel+" · "+(model.settings.height==2160 ? "4K":"\(model.settings.height)p")+" · \(model.settings.fps)" : model.paired ? "ПОШУК ПК":"НЕ ПІДКЛЮЧЕНО")
+                .font(.system(size:13,weight:.semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.68)
+            Spacer(minLength:0)
+            if online {
+                icon(model.settings.mic ? "mic.fill":"mic.slash.fill","Мікрофон",model.settings.mic){model.settings.mic.toggle();model.sync()}
+            } else { icon("questionmark","Довідка"){sheet="Довідка"} }
+            icon("gearshape.fill","Налаштування"){sheet="Налаштування"}
+            if model.paired {icon("xmark","Зупинити"){model.stop()}}
+            else {icon("wifi.badge.plus","Підключення"){sheet="Підключення"}}
+        }.padding(.horizontal,16).padding(.vertical,6)
+    }
+    func welcome(_ compact:Bool)->some View {
+        ViewThatFits(in:.vertical){
+            instructions(compact)
+            ScrollView {instructions(true)}
+        }.padding(.horizontal,24).frame(maxWidth:.infinity,maxHeight:.infinity)
+    }
+    func instructions(_ compact:Bool)->some View {
+        VStack(spacing:compact ? 10:22){
+            Image(systemName:"desktopcomputer.and.iphone").font(.system(size:compact ? 36:56,weight:.light)).foregroundStyle(.white.opacity(0.65))
+            Text(model.paired ? model.state:"Відкрийте Camero Studio на ПК").font(.headline)
             if model.paired {
-                Preview(session:model.capture.session).aspectRatio(landscape ? 16.0/9.0 : 9.0/16.0,contentMode:.fit).frame(height:max(110,height*(landscape ? 0.57 : 0.30))).clipShape(RoundedRectangle(cornerRadius:20))
-                Text(model.detail).font(.caption).foregroundStyle(.secondary)
-                if model.mode != .usb { TimelineView(.periodic(from:.now,by:3)){ _ in Text(wifiAddress()).monospacedDigit() } }
-                LazyVGrid(columns:[GridItem(.adaptive(minimum:120))]){pill("Блокування"){editing=false;confirmLock=true};pill("Зупинити",true){model.stop()}}
+                Text("Звірте код на обох пристроях")
+                if model.mode != .usb {Text(wifiAddress()).monospacedDigit()}
+                pill("Зупинити"){model.stop()}
             } else {
-                VStack(spacing:18){
-                    Image(systemName:"camera.aperture").font(.system(size:58)).foregroundStyle(orange)
-                    LazyVGrid(columns:[GridItem(.adaptive(minimum:85))]) {ForEach(LinkMode.allCases,id:\.self){ m in pill(m.rawValue,model.mode==m){model.mode=m} }}
-                    Text("Відкрийте Camero на ПК та звірте код").font(.caption)
-                    pill("Підключити",true){ Task {await model.connect()} }
-                }.padding().frame(maxWidth:.infinity).background(Color(white:16/255)).cornerRadius(22)
+                Text("Під’єднайте iPhone через USB або виберіть Wi-Fi в меню підключення.").foregroundStyle(.secondary)
+                if model.state != "Готово до підключення" {Text(model.state).font(.footnote).foregroundStyle(orange)}
+                pill("Підключити · "+model.mode.rawValue,true){begin()}.disabled(connecting)
             }
+        }.multilineTextAlignment(.center).frame(maxWidth:390).padding(.vertical,6)
+    }
+    private var dock:some View {
+        VStack(spacing:14){
+            HStack(spacing:5){
+                ForEach(model.lenses,id:\.self){lens in
+                    pill(lens=="wide" ? "0,5×":lens=="front" ? "Передня":"1×",model.settings.lens==lens && (lens != "back" || model.settings.zoom != 2 || model.settings.autoKeys.contains("zoom")){
+                        model.settings.lens=lens;model.settings.zoom=1;model.settings.autoKeys.removeAll{$0=="zoom"};model.sync()
+                    }
+                }
+                if model.settings.lens=="back" {
+                    pill("2×",!model.settings.autoKeys.contains("zoom") && model.settings.zoom==2){
+                        model.settings.autoKeys.removeAll{$0=="zoom"};model.settings.zoom=2;model.sync()
+                    }
+                }
+            }.padding(.horizontal,6)
+            HStack(spacing:24){
+                icon("lock.fill","Затемнити екран"){confirmLock=true}
+                icon("slider.horizontal.3","Керування камерою",true){tuning=true}
+                icon("viewfinder","Приховати кнопки"){hidden=true}
+            }
+        }.padding(.bottom,10)
+    }
+    private var menu:some View {
+        NavigationStack {
+            Form {
+                if sheet=="Довідка" {
+                    Section("USB"){Text("Під’єднайте iPhone кабелем для даних. Підтвердьте довіру до ПК та виберіть USB на обох пристроях.")}
+                    Section("Wi-Fi"){Text("Підключіть обидва пристрої до однієї мережі. Дозвольте Camero доступ до локальної мережі й звірте код.")}
+                    Section("Під час передачі"){Text("Торкніться відео, щоб сховати або повернути кнопки. Для затемнення натисніть замок у Camero.")}
+                } else {
+                    Section("Підключення"){
+                        if model.paired {
+                            Text(model.state)
+                            if model.mode != .usb {Text(wifiAddress()).monospacedDigit()}
+                            Button("Зупинити",role:.destructive){sheet="";model.stop()}
+                        } else {
+                            Picker("Канал",selection:$model.mode){
+                                ForEach(LinkMode.allCases,id:\.self){m in Text(m.rawValue).tag(m)}
+                            }.pickerStyle(.segmented)
+                            Button("Підключити"){begin()}.disabled(connecting)
+                        }
+                    }
+                    if sheet=="Налаштування" { preferences }
+                }
+            }.navigationTitle(sheet).navigationBarTitleDisplayMode(.inline)
+            .toolbar {ToolbarItem(placement:.confirmationAction){Button("Готово"){sheet=""}}}
+        }.tint(orange)
+    }
+    @ViewBuilder private var preferences:some View {
+        Section("Відео"){
+            Button("Керування камерою"){sheet="";tuning=true}
+            if model.lenses.isEmpty { Text("Режими з’являться після підключення до ПК.").foregroundStyle(.secondary) }
+            else {
+                Picker("Об’єктив",selection:$model.settings.lens){
+                    ForEach(model.lenses,id:\.self){l in Text(l=="front" ? "Передня":l=="wide" ? "Надширока":"Основна").tag(l)}
+                }.onChange(of:model.settings.lens){_,_ in model.sync()}
+                Picker("Роздільність",selection:$model.settings.height){
+                    ForEach(model.heights,id:\.self){h in Text(h==2160 ? "4K":"\(h)p").tag(h)}
+                }.onChange(of:model.settings.height){_,_ in model.sync()}
+                Picker("Кадри за секунду",selection:$model.settings.fps){
+                    ForEach(model.rates,id:\.self){r in Text("\(r)").tag(r)}
+                }.onChange(of:model.settings.fps){_,_ in model.sync()}
+            }
+            Toggle("Мікрофон",isOn:Binding(get:{model.settings.mic},set:{model.settings.mic=$0;model.sync()}))
+            if !model.detail.isEmpty {Text(model.detail).font(.footnote)}
+        }
+        Section("Профілі"){
+            Picker("Профіль",selection:$slot){ForEach(1...4,id:\.self){i in Text("\(i)").tag(i)}}.pickerStyle(.segmented).onChange(of:slot){_,_ in note=""}
+            Button("Зберегти"){UserDefaults.standard.set(try? JSONEncoder().encode(model.settings),forKey:"p\(slot)");note="Збережено"}
+            Button("Застосувати"){if let data=UserDefaults.standard.data(forKey:"p\(slot)"),let settings=try? JSONDecoder().decode(Settings.self,from:data){model.settings=settings;model.sync();note="Застосовано"}else{note="Порожній профіль"}}
+            if !note.isEmpty {Text(note).font(.caption)}
+        }
+        Section("Інтерфейс"){
+            Toggle("Ховати кнопки через 5 с",isOn:$hideOverlay)
+            Button("Заводські налаштування",role:.destructive){reset=true}
+                .confirmationDialog("Скинути налаштування?",isPresented:$reset){Button("Скинути",role:.destructive){model.settings=Settings();model.sync();hideOverlay=false}}
+            Text("Camero "+(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")+" · "+(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "")).font(.caption)
         }
     }
     func manual(_ x:Double){
@@ -134,10 +251,15 @@ struct Home: View {
         let value=model.settings[keyPath:s.2]
         let blocked=s.0=="bias" && !model.settings.autoKeys.contains("iso") && !model.settings.autoKeys.contains("shutter")
         return VStack(spacing:14){
-            LazyVGrid(columns:[GridItem(.adaptive(minimum:112))]){ForEach(specs.indices,id:\.self){i in pill(specs[i].1,i==selected){selected=i;entry=""}}}
+            HStack {Text(s.1).font(.headline); Spacer();icon("xmark","Закрити"){tuning=false}}
+            ScrollView(.horizontal,showsIndicators:false){
+                HStack {ForEach(specs.indices,id:\.self){i in pill(specs[i].1,i==selected){selected=i;entry=""}}}
+            }
             VStack(alignment:.leading,spacing:12){
                 HStack{
-                    Text(auto && model.actual[s.0] == nil ? "—" : (s.0=="shutter" ? "1/" : "") + String(format:selected>=4 ? "%.0f":"%.2f",model.actual[s.0] ?? value)).font(.system(size:34,weight:.medium,design:.rounded)).lineLimit(1).minimumScaleFactor(0.5).monospacedDigit()
+                    Button {entry=String(format:"%g",value);editing=true} label: {Text(auto && model.actual[s.0] == nil ? "—" : (s.0=="shutter" ? "1/" : "") + String(format:selected>=4 ? "%.0f":"%.2f",auto ? (model.actual[s.0] ?? value) : value)).font(.system(size:34,weight:.medium,design:.rounded)).lineLimit(1).minimumScaleFactor(0.5).monospacedDigit()
+                        Image(systemName:"pencil").font(.caption)
+                    }.buttonStyle(.plain).accessibilityLabel("Ввести значення")
                     Spacer()
                     pill("AUTO",auto){
                         if auto {manual(value)}else{model.settings.autoKeys.append(s.0);model.sync()}
@@ -157,63 +279,77 @@ struct Home: View {
                         manual((x/s.5).rounded()*s.5)
                     })
                 }.frame(height:23)
-                HStack{
-                    TextField("Вручну · "+String(format:"%.2f",value),text:$entry).focused($editing).keyboardType(.numbersAndPunctuation).padding(10).background(.black).cornerRadius(12)
-                    pill("Задати"){if let x=Double(entry.replacingOccurrences(of:",",with:".")),x.isFinite{manual(x);entry=""}}
-                }
                 Text(blocked ? "EV недоступна при фіксованих ISO та витримці" : s.6).font(.caption)
             }.disabled(blocked).padding().background(panel).cornerRadius(20)
-            LazyVGrid(columns:[GridItem(.adaptive(minimum:155))]){pill("Усе автоматично"){model.settings.autoKeys=specs.map{$0.0};model.sync()};pill("Заводські"){model.settings=Settings();model.sync()}}
-            LazyVGrid(columns:[GridItem(.adaptive(minimum:110))]){
-                pill("Профіль \(slot)"){slot=slot%4+1;note=""}
-                pill("Зберегти"){UserDefaults.standard.set(try? JSONEncoder().encode(model.settings),forKey:"p\(slot)");note="Збережено"}
-                pill("Відкрити"){if let data=UserDefaults.standard.data(forKey:"p\(slot)"),let settings=try? JSONDecoder().decode(Settings.self,from:data){model.settings=settings;model.sync();note="Застосовано"}else{note="Порожній профіль"}}
-            }
-            Text(note).font(.caption)
-            Group{
-                LazyVGrid(columns:[GridItem(.adaptive(minimum:108))]){
-                    ForEach(model.heights,id:\.self){h in
-                        pill(h==2160 ? "4K" : "\(h)p",model.settings.height==h){model.settings.height=h;model.sync()}
-                    }
-                    ForEach(model.rates,id:\.self){fps in
-                        pill("\(fps) к/с",model.settings.fps==fps){model.settings.fps=fps;model.sync()}
-                    }
-                }
-            }
-            Group{
-                LazyVGrid(columns:[GridItem(.adaptive(minimum:108))]){
-                    ForEach(model.lenses,id:\.self){lens in
-                        pill(lens=="back" ? "Основна" : lens=="wide" ? "Надширока" : "Передня",model.settings.lens==lens){model.settings.lens=lens;model.sync()}
-                    }
-                    pill("Мікрофон",model.settings.mic){model.settings.mic.toggle();model.sync()}
-                }
-            }
-        }.animation(.easeOut(duration:0.2),value:selected).animation(.easeOut(duration:0.16),value:auto)
+            pill("Усе автоматично"){model.settings.autoKeys=specs.map{$0.0};model.sync()}
+        }
     }
     var body: some View {
         GeometryReader { g in
+            let wide = g.size.width > g.size.height
             ZStack {
-                Color(white:23/255).ignoresSafeArea()
-                let landscape = g.size.width > g.size.height
-                let layout = landscape ? AnyLayout(HStackLayout(spacing:14)) : AnyLayout(VStackLayout(spacing:12))
-                layout {
-                    ScrollView { camera(landscape,height:g.size.height).frame(maxWidth:.infinity) }
-                        .frame(maxWidth:.infinity,maxHeight:.infinity)
-                    ScrollView { controls }.frame(maxWidth:.infinity,maxHeight:.infinity)
-                }.padding(10).opacity(model.dark ? 0 : 1).allowsHitTesting(!model.dark).accessibilityHidden(model.dark)
-                if model.dark {
-                    Color.black.ignoresSafeArea()
-                        .contentShape(Rectangle())
-                        .onTapGesture(count:2) { model.unlockControls() }
-                        .accessibilityElement(children:.ignore)
-                        .accessibilityLabel("Розблокувати Camero")
-                        .accessibilityAddTraits(.isButton)
-                        .accessibilityAction { model.unlockControls() }
+                Color(white:0.075).ignoresSafeArea()
+                if online {
+                    Preview(session:model.capture.session).ignoresSafeArea()
+                    Color.clear.contentShape(Rectangle()).onTapGesture {
+                    }
+                if tuning { tuning=false } else { hidden.toggle() }
+                    }
+                    if tuning {
+                        ScrollView { controls.padding(14) }
+                            .frame(width:wide ? min(370,g.size.width*0.54):nil,height:wide ? nil:min(352,g.size.height*0.78))
+                            .background(.thickMaterial,in:RoundedRectangle(cornerRadius:24))
+                            .padding(8).frame(maxWidth:.infinity,maxHeight:.infinity,alignment:wide ? .trailing:.bottom)
+                            .transition(.move(edge:wide ? .trailing:.bottom).combined(with:.opacity))
+                    }
+                if !model.dark && !tuning && (!online || !hidden) {
+                    VStack(spacing:0) {
+                        header
+                        if online {
+                            if !model.detail.isEmpty && !model.detail.contains("H.264") {
+                                Text(model.detail).font(.caption).padding(8).background(.thinMaterial,in:Capsule())
+                            }
+                            Spacer()
+                            dock
+                        } else {welcome(wide)}
+                    }.transition(.opacity)
                 }
-            }.animation(.easeInOut(duration:0.22),value:g.size.width>g.size.height)
+                if model.dark {
+                    Color.black.ignoresSafeArea().contentShape(Rectangle())
+                        .onTapGesture(count:2){model.unlockControls()}
+                        .accessibilityLabel("Розблокувати Camero").accessibilityAddTraits(.isButton)
+                        .accessibilityAction {model.unlockControls()}
+                }
+            }.animation(.easeInOut(duration:0.22),value:tuning)
+             .animation(.easeInOut(duration:0.2),value:hidden)
         }
-        .animation(.easeInOut(duration:0.22),value:phase)
-        .statusBarHidden(model.dark)
+        #if targetEnvironment(simulator)
+        .task {
+            try? await Task.sleep(for:.seconds(1))
+            let args = ProcessInfo.processInfo.arguments
+            if args.contains("-wide"), let scene=UIApplication.shared.connectedScenes.first as? UIWindowScene {
+                scene.requestGeometryUpdate(.iOS(interfaceOrientations:.landscapeRight))
+            }
+            if args.contains("-settings"){sheet="Налаштування"}
+            if args.contains("-tune"){tuning=true}
+        }
+        #endif
+        .sensoryFeedback(.selection,trigger:selected)
+        .onChange(of:online){_,_ in hidden=false;tuning=false;activity+=1}
+        .onChange(of:model.code){_,code in if !code.isEmpty {sheet="";editing=false}}
+        .onChange(of:model.dark){_,_ in hidden=false;activity+=1}
+        .onChange(of:model.paired){_,on in if !on {sheet="";hidden=false;tuning=false}}
+        .sheet(isPresented:Binding(get:{!sheet.isEmpty},set:{if !$0 {sheet=""}})){menu}
+        .task(id:"\(online)-\(hidden)-\(tuning)-\(sheet)-\(hideOverlay)-\(activity)-\(model.dark)-\(confirmLock)"){
+            guard online,hideOverlay,!hidden,!tuning,sheet.isEmpty,!model.dark,!confirmLock else{return}
+            do {try await Task.sleep(for:.seconds(5));hidden=true} catch {}
+        }
+        .alert("Ввести значення",isPresented:$editing){
+            TextField("Значення",text:$entry).keyboardType(.numbersAndPunctuation)
+            Button("Задати"){if let x=Double(entry.replacingOccurrences(of:",",with:".")),x.isFinite {manual(x)}}
+            Button("Скасувати",role:.cancel){}
+        } message:{Text(specs[selected].1+" · "+String(format:"%g – %g",specs[selected].3,specs[selected].4))}
+        .statusBarHidden(model.dark || online)
         .persistentSystemOverlays(model.dark ? .hidden : .automatic)
         .onDisappear { model.unlockControls() }
         .alert("Блокування екрана Camero", isPresented:$confirmLock) {
@@ -264,5 +400,3 @@ struct Preview: UIViewRepresentable {
     }
     func updateUIView(_ uiView: PreviewView,context: Context) {uiView.setNeedsLayout()}
 }
-
-

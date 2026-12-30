@@ -10,7 +10,7 @@ permissions:
 jobs:
   ios:
     permissions:
-      contents: write
+      contents: read
     runs-on: macos-15
     timeout-minutes: 30
     steps:
@@ -29,99 +29,17 @@ jobs:
           path: iOS/Camero-unsigned.ipa
           if-no-files-found: error
       - name: Render SwiftUI on iPhone simulator
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/ios/interface21'
         continue-on-error: true
         timeout-minutes: 6
         run: bash iOS/screenshot.sh 2>&1 | tee "$RUNNER_TEMP/simulator.log"
       - uses: actions/upload-artifact@v4
-        if: always() && github.ref == 'refs/heads/main'
+        if: always() && github.ref == 'refs/heads/ios/interface21'
         with:
           name: phone-check
           path: |
-            iOS/iPhone.png
+            iOS/*iPhone*.png
             ${{ runner.temp }}/simulator.log
             ${{ runner.temp }}/xcode.log
-  windows:
-    runs-on: windows-2025
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: '10.0.x'
-      - name: Compile and package
-        shell: pwsh
-        run: ./build-windows.ps1 *>&1 | Tee-Object "$env:RUNNER_TEMP/windows.log"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Camero-Windows-x64
-          path: release/Camero-Setup-x64-UsbDk.exe
-          if-no-files-found: error
 
-      - uses: actions/upload-artifact@v4
-        if: failure()
-        with:
-          name: diagnostics
-          path: ${{ runner.temp }}/windows.log
-  publish:
-    needs: [ios, windows]
-    if: always() && github.event_name == 'push'
-    permissions:
-      contents: write
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          path: dist
-          merge-multiple: true
-      - name: Verify both builds
-        run: |
-          test "${{ needs.ios.result }}" = success
-          test "${{ needs.windows.result }}" = success
-          cp Android/dist/Camero.apk dist/Camero.apk
-          cd dist
-          sha256sum Camero-Setup-x64-UsbDk.exe Camero-unsigned.ipa Camero.apk > SHA256.txt
-      - name: Create a separate release for this tag
-        if: startsWith(github.ref, 'refs/tags/v')
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -eu
-          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          version=${GITHUB_REF_NAME#v}
-          grep -Fx "AppVersion=$version" Installer/Camero.iss
-          grep -F "<Version>$version</Version>" Windows/Camero.csproj
-          grep -F "MARKETING_VERSION: \"$version\"" iOS/project.yml
-          code=$(sed -n 's/.*android:versionCode="\([0-9]*\)".*/\1/p' Android/AndroidManifest.xml)
-          [[ "$code" =~ ^[0-9]+$ ]]
-          win=$(sed -n 's/.*<WindowsBuild>\([0-9]*\)<\/WindowsBuild>.*/\1/p' Windows/Camero.csproj)
-          [[ "$win" =~ ^[1-9][0-9]{0,4}$ ]] && (( win <= 65534 )) || exit 1
-          printf '\n<!-- android-build:%s -->\n<!-- windows-build:%s -->\n' "$code" "$win" >> "changes/$GITHUB_REF_NAME.md"
-          gh release create "$GITHUB_REF_NAME" dist/Camero-Setup-x64-UsbDk.exe dist/Camero-unsigned.ipa dist/Camero.apk dist/SHA256.txt --verify-tag --title "Camero $GITHUB_REF_NAME" --notes-file "changes/$GITHUB_REF_NAME.md"
-          gh release view "$GITHUB_REF_NAME" --json url,assets > "$RUNNER_TEMP/release.json"
-      - name: Private build receipt
-        if: always() && github.event.repository.private
-        run: |
-          set -eu
-          mkdir "$RUNNER_TEMP/receipt"
-          cd "$RUNNER_TEMP/receipt"
-          printf '%s %s %s %s\n' "$GITHUB_SHA" "${{ needs.ios.result }}" "${{ needs.windows.result }}" "${{ job.status }}" > result.txt
-          if [ -f "$RUNNER_TEMP/release.json" ]; then cp "$RUNNER_TEMP/release.json" .; fi
-          if [ -f "$GITHUB_WORKSPACE/dist/windows.log" ]; then grep -iE 'error|failed|exception' "$GITHUB_WORKSPACE/dist/windows.log" | tail -25 >> result.txt || true; fi
-          if [ -f "$GITHUB_WORKSPACE/dist/SHA256.txt" ]; then cp "$GITHUB_WORKSPACE/dist/SHA256.txt" .; fi
-          if [ "$GITHUB_REF_TYPE" = tag ] && [ -f release.json ]; then
-            cp "$GITHUB_WORKSPACE/dist/Camero-unsigned.ipa" .
-            split -b 40M "$GITHUB_WORKSPACE/dist/Camero-Setup-x64-UsbDk.exe" installer.part-
-          fi
-          find "$GITHUB_WORKSPACE/dist" -name iPhone.png -exec cp {} . \; 
-          find "$GITHUB_WORKSPACE/dist" -name "*.log" -exec grep -i "error:" {} + | tail -16 >> result.txt || true
-          cd "$GITHUB_WORKSPACE"
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git switch --orphan receipt
-          cp "$RUNNER_TEMP/receipt/"* .
-          git add -f result.txt
-          for f in iPhone.png SHA256.txt release.json Camero-unsigned.ipa installer.part-*; do if [ -f "$f" ]; then git add -f "$f"; fi; done
-          git commit -m "Build receipt $GITHUB_RUN_ID"
-          git push origin "HEAD:refs/heads/build-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+
