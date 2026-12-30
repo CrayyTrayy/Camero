@@ -168,11 +168,11 @@ struct Home: View {
         VStack(spacing:14){
             HStack(spacing:5){
                 ForEach(model.lenses,id:\.self){lens in
-                    pill(lens=="wide" ? "0,5×":lens=="front" ? "Передня":"1×",model.settings.lens==lens && (lens != "back" || model.settings.zoom != 2 || model.settings.autoKeys.contains("zoom")){
+                    pill(lens=="wide" ? "0,5×":lens=="front" ? "Передня":"1×",model.settings.lens==lens && (lens != "back" || model.settings.zoom != 2 || model.settings.autoKeys.contains("zoom"))){
                         model.settings.lens=lens;model.settings.zoom=1;model.settings.autoKeys.removeAll{$0=="zoom"};model.sync()
                     }
                 }
-                if model.settings.lens=="back" {
+                if model.settings.lens=="back" && model.lenses.contains("back") {
                     pill("2×",!model.settings.autoKeys.contains("zoom") && model.settings.zoom==2){
                         model.settings.autoKeys.removeAll{$0=="zoom"};model.settings.zoom=2;model.sync()
                     }
