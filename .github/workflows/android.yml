@@ -77,6 +77,10 @@ jobs:
           snap(){ sleep 2; adb exec-out screencap -p > screens/$1.png; adb shell uiautomator dump /sdcard/ui.xml >/dev/null; adb pull /sdcard/ui.xml screens/$1.xml; }
           tap(){ python3 -c 'import sys,xml.etree.ElementTree as e,re,subprocess; n=next(x for x in e.parse(sys.argv[1]).iter("node") if sys.argv[2] in (x.get("text"),x.get("content-desc"))); a,b,c,d=map(int,re.findall(r"\d+",n.get("bounds"))); subprocess.run(["adb","shell","input","tap",str((a+c)//2),str((b+d)//2)])' screens/$1.xml "$2"; }
           snap home
+          tap home Довідка
+          snap help
+          adb shell input keyevent 4
+          sleep 1
           tap home Налаштування
           snap settings
           tap settings "Керування камерою"
@@ -87,6 +91,11 @@ jobs:
           adb shell input keyevent 4
           snap wide
           python3 -c 'import struct; w,h=struct.unpack(">II",open("screens/wide.png","rb").read()[16:24]); assert w>h'
+          tap wide Налаштування
+          sleep 2
+          for n in 1 2 3 4; do adb shell input swipe 1850 930 1850 240 250; sleep 1; done
+          snap updates
+          adb shell input keyevent 4
           adb shell settings put system user_rotation 0
           adb shell wm density 360
           adb shell wm size 720x1280

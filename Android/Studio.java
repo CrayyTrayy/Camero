@@ -85,6 +85,9 @@ final class Studio {
  }
  void addCenterButton(){LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-2,-2);p.topMargin=d(10);pad(a.start,24,10);home.addView(a.start,p);} void mount(){
     Window w=a.getWindow();if(android.os.Build.VERSION.SDK_INT>=30)w.setDecorFitsSystemWindows(false);
+    WindowManager.LayoutParams attrs=w.getAttributes();
+    attrs.layoutInDisplayCutoutMode=android.os.Build.VERSION.SDK_INT>=30?WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS:WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+    w.setAttributes(attrs);
     w.setStatusBarColor(0);w.setNavigationBarColor(0);
     stage=new FrameLayout(a);
     GradientDrawable shade=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xff42474f,0xff131313});
@@ -123,8 +126,8 @@ final class Studio {
     circle(quick,"Сховати кнопки","eye",()->show(false));
     safe.setOnClickListener(v->{if(live)show(hidden);});
     overlay.setOnClickListener(v->{if(live)show(false);});
-    sheet=new FrameLayout(a);sheet.setBackgroundColor(0x88000000);safe.addView(sheet);sheet.setOnClickListener(v->close());
-    panel=col();panel.setClickable(true);panel.setBackground(bg(0xff19191b,26));sheet.addView(panel);
+    sheet=new FrameLayout(a);sheet.setBackgroundColor(0x88000000);stage.addView(sheet);sheet.setOnClickListener(v->close());
+    panel=col();panel.setGravity(TOP);panel.setClickable(true);panel.setBackground(bg(0xff19191b,26));sheet.addView(panel);
     LinearLayout top=row();add(panel,top,0);
     done=text("",19,-1);done.setGravity(START);done.setTypeface(Typeface.DEFAULT_BOLD);grow(top,done);
     Button finish=pill("Готово",this::close);finish.setTextColor(orange);finish.setBackgroundColor(0);top.addView(finish);
@@ -135,10 +138,22 @@ final class Studio {
         safe.setPadding(Math.max(i.getSystemWindowInsetLeft(),cut==null?0:cut.getSafeInsetLeft()),
           Math.max(i.getSystemWindowInsetTop(),cut==null?0:cut.getSafeInsetTop()),
           Math.max(i.getSystemWindowInsetRight(),cut==null?0:cut.getSafeInsetRight()),
-          Math.max(i.getSystemWindowInsetBottom(),cut==null?0:cut.getSafeInsetBottom()));return i;});
+          Math.max(i.getSystemWindowInsetBottom(),cut==null?0:cut.getSafeInsetBottom()));
+        sheet.setPadding(safe.getPaddingLeft(),safe.getPaddingTop(),safe.getPaddingRight(),safe.getPaddingBottom());
+        sheet.post(this::layout);return i;});
     safe.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
         shade.setGradientRadius(Math.max(r-l,b-t)*.88f);layout();});
-    a.setContentView(stage);
+    a.setContentView(stage);stage.post(this::immersive);
+ }
+ void immersive(){
+    Window w=a.getWindow();
+    if(android.os.Build.VERSION.SDK_INT>=30){
+        WindowInsetsController controller=w.getInsetsController();
+        if(controller!=null){
+            controller.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            controller.hide(WindowInsets.Type.systemBars());
+        }
+    }else w.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE|View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN|View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
  }
  LinearLayout[] cards=new LinearLayout[7];
  LinearLayout card(int n,String s){
@@ -171,9 +186,13 @@ final class Studio {
     });
     c=card(3,"Інтерфейс");hide=action(c,"",()->{prefs.edit().putBoolean("hide",!prefs.getBoolean("hide",false)).apply();sync();});
     action(c,"Заводські налаштування",()->restore(defaults()));
-    c=card(4,"Camero 1.0.15 · 12");new Updates(a,c,alerts);
+    c=card(4,"Camero 1.0.15 · 13");new Updates(a,c,alerts);
     c=card(5,"Як підключитися");
-    add(c,text("Відкрийте Camero Studio на ПК. Для USB установіть UsbDk на ПК, під’єднайте кабель передачі даних і підтвердьте доступ на телефоні. Для Wi-Fi виберіть одну мережу на обох пристроях. Натисніть «Підключити» й звірте код.\n\nТоркніться відео, щоб сховати кнопки. Двічі торкніться затемненого екрана, щоб повернути перегляд.",15,0xffcccccc),4);
+    String[][] guide={{"USB","Установіть UsbDk на ПК. Під’єднайте телефон кабелем для передачі даних і дозвольте Camero доступ до USB."},{"Wi-Fi","Підключіть телефон і ПК до однієї мережі Wi-Fi."},{"Підтвердження","Відкрийте Camero Studio на ПК. На телефоні натисніть «Підключити» й звірте код."},{"Жести","Торкніться відео, щоб сховати кнопки. Двічі торкніться затемненого екрана, щоб повернути перегляд."}};
+    for(String[] item:guide){
+        TextView h=text(item[0],15,orange);h.setGravity(START);pad(h,0,0);add(c,h,12);
+        TextView note=text(item[1],15,0xffdddddd);note.setGravity(START);pad(note,0,0);add(c,note,4);
+    }
     a.usbLog=text("USB · ще немає подій",13,-1);a.usbLog.setTextIsSelectable(true);
     action(c,"Діагностика USB",()->a.usbLog.setVisibility(a.usbLog.isShown()?View.GONE:View.VISIBLE));
     add(c,a.usbLog,4);a.usbLog.setVisibility(View.GONE);
@@ -247,7 +266,7 @@ final class Studio {
     hint.setText(enabled?new String[]{"Мбіт/с","Кратність збільшення","Від близького до далекого","Компенсація EV","ISO та витримка перемикаються разом","1/с · залежить від FPS та ISO","Орієнтовна температура у К"}[index]:!live?"Підключіть камеру для перевірки режиму":index==3?"Увімкніть автоматичну витримку":"Ручний режим недоступний");
  }
  void layout(){
-    FrameLayout safe=(FrameLayout)sheet.getParent();int x=safe.getWidth()-safe.getPaddingLeft()-safe.getPaddingRight(),y=safe.getHeight()-safe.getPaddingTop()-safe.getPaddingBottom();
+    FrameLayout safe=sheet;int x=safe.getWidth()-safe.getPaddingLeft()-safe.getPaddingRight(),y=safe.getHeight()-safe.getPaddingTop()-safe.getPaddingBottom();
     if(x<=0||y<=0)return;
     boolean wide=x>=d(600)&&x>y;pad(overlay,x<d(360)?10:wide?24:18,y<d(400)?8:16);
     pad(panel,x<d(360)?10:16,12);

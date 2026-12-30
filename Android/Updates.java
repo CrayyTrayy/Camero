@@ -32,7 +32,7 @@ final class Updates {
  Updates(Main activity,LinearLayout stack,LinearLayout root){
     app=activity;prefs=app.getSharedPreferences("updates",0);
     status=app.label("Оновлення Camero",14);stack.addView(status);
-    action=app.button("Перевірити оновлення",Main.orange);stack.addView(action);
+    action=app.button("Перевірити оновлення",Main.orange);app.ui.add(stack,action,6);
     banner=app.column(0xff252525);
     popup=new android.app.Dialog(app);
     popup.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
@@ -66,7 +66,7 @@ final class Updates {
     lp.leftMargin=app.dp(8);buttons.addView(later,lp);
     later.setOnClickListener(v->popup.dismiss());
     installButton.setOnClickListener(v->action.performClick());
-    Button auto=app.button("",0xffc5c5c5);stack.addView(auto);
+    Button auto=app.button("",0xffc5c5c5);app.ui.add(stack,auto,12);
     showAuto(auto);
     auto.setOnClickListener(v->{prefs.edit().putBoolean("auto",!prefs.getBoolean("auto",true)).apply();showAuto(auto);});
     action.setOnClickListener(v->{

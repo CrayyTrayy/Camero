@@ -73,6 +73,7 @@ public class Main extends Activity {
         }catch(Exception ignored){}
     },"Camero lenses").start();
  }
+ @Override public void onWindowFocusChanged(boolean focused){super.onWindowFocusChanged(focused);if(focused&&ui!=null)ui.immersive();}
  @Override public void onBackPressed(){if(ui.sheet.getVisibility()==View.VISIBLE)ui.close();else super.onBackPressed();}
  void refresh(){
     for(Map.Entry<Button,String[]> entry:keys.entrySet()){
