@@ -11,7 +11,7 @@ jobs:
   ios:
     permissions:
       contents: read
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -29,12 +29,12 @@ jobs:
           path: iOS/Camero-unsigned.ipa
           if-no-files-found: error
       - name: Render SwiftUI on iPhone simulator
-        if: github.ref == 'refs/heads/ios/interface21'
+        if: github.ref == 'refs/heads/ios/interface22-mac26'
         continue-on-error: true
         timeout-minutes: 6
         run: bash iOS/screenshot.sh 2>&1 | tee "$RUNNER_TEMP/simulator.log"
       - uses: actions/upload-artifact@v4
-        if: always() && github.ref == 'refs/heads/ios/interface21'
+        if: always() && github.ref == 'refs/heads/ios/interface22-mac26'
         with:
           name: phone-check
           path: |
