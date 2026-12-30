@@ -81,10 +81,12 @@ jobs:
           snap settings
           tap settings "Керування камерою"
           snap tune
-          adb shell settings put system user_rotation 1
+          adb shell wm size 2340x1080
+          sleep 3
           snap landscape
           adb shell input keyevent 4
           snap wide
+          python3 -c 'import struct; w,h=struct.unpack(">II",open("screens/wide.png","rb").read()[16:24]); assert w>h'
           adb shell settings put system user_rotation 0
           adb shell wm density 360
           adb shell wm size 720x1280

@@ -83,7 +83,7 @@ final class Studio {
     }
     b.setForeground(new BitmapDrawable(a.getResources(),m));
  }
- void mount(){
+ void addCenterButton(){LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-2,-2);p.topMargin=d(10);pad(a.start,24,10);home.addView(a.start,p);} void mount(){
     Window w=a.getWindow();if(android.os.Build.VERSION.SDK_INT>=30)w.setDecorFitsSystemWindows(false);
     w.setStatusBarColor(0);w.setNavigationBarColor(0);
     stage=new FrameLayout(a);
@@ -105,13 +105,13 @@ final class Studio {
       protected void onDraw(Canvas c){
         Paint p=new Paint(1);p.setColor(0xff999999);p.setStrokeWidth(d(4));p.setStyle(Paint.Style.STROKE);
         c.scale(getWidth()/76f,getHeight()/56f);p.setStrokeWidth(4);
-        c.drawRoundRect(5,6,61,48,5,5,p);p.setColor(0xff181818);p.setStyle(Paint.Style.FILL);c.drawRect(42,15,72,52,p);
+        c.drawRoundRect(5,6,61,48,5,5,p);p.setColor(0xff181818);p.setStyle(Paint.Style.FILL);c.drawRoundRect(42,15,74,54,8,8,p);
         p.setColor(0xff999999);p.setStyle(Paint.Style.STROKE);c.drawRoundRect(46,19,71,50,4,4,p);c.drawLine(55,45,62,45,p);
       }};
     home.addView(devices,new LinearLayout.LayoutParams(d(76),d(56)));
     headline=text("Відкрийте Camero Studio на ПК",19,-1);headline.setTypeface(Typeface.DEFAULT_BOLD);add(home,headline,12);
     a.addresses=text("",16,0xffbbbbbb);a.addresses.setMaxWidth(d(440));home.addView(a.addresses);
-    a.start=pill("",()->{});home.addView(a.start);
+    a.start=pill("",()->{});addCenterButton();
     a.state=text("",14,0xffcccccc);add(home,a.state,4);
     message=text("",14,-1);message.setBackground(bg(0x99000000,14));add(overlay,message,4);message.setVisibility(View.GONE);quick=row();quick.setGravity(CENTER);
     HorizontalScrollView rail=new HorizontalScrollView(a);rail.setFillViewport(true);rail.addView(quick);add(overlay,rail,0);
@@ -204,7 +204,7 @@ final class Studio {
     action(c,"Усе автоматично",()->a.edit("autoKeys",new JSONArray(Arrays.asList(keys))));
  }
  void select(LinearLayout line,int k){
-    for(int i=0;i<line.getChildCount();i++){Button b=(Button)line.getChildAt(i);b.setBackground(bg(i==k?orange:0xff38383a,24));b.setTextColor(i==k?Color.BLACK:Color.WHITE);}
+    for(int i=0;i<line.getChildCount();i++){Button b=(Button)line.getChildAt(i);LinearLayout.LayoutParams lp=(LinearLayout.LayoutParams)b.getLayoutParams();lp.leftMargin=i==0?0:d(6);b.setLayoutParams(lp);b.setBackground(bg(i==k?orange:0xff38383a,24));b.setTextColor(i==k?Color.BLACK:Color.WHITE);}
  }
  void restore(JSONObject j){
     try{
@@ -298,4 +298,5 @@ final class Studio {
     select(modes,a.mode);hide.setText("Ховати кнопки через 5 с · "+(prefs.getBoolean("hide",false)?"Так":"Ні"));tune();
  }
 }
+
 
