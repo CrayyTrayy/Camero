@@ -23,4 +23,3 @@ for mode in wide settings tune wide-tune; do
 done
 for img in iPhone-wide*.png; do sips -r 270 "$img"; done
 for img in iPhone*.png; do sips -Z 840 "$img" --out "small-$img"; done
-

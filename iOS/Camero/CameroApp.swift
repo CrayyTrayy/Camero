@@ -135,7 +135,7 @@ struct Home: View {
     func preference<T>(_ key:WritableKeyPath<Settings,T>)->Binding<T> {
         Binding(get:{model.settings[keyPath:key]},set:{model.settings[keyPath:key]=$0;model.sync()})
     }
-    private var header:some View {
+    private func header(_ wide:Bool)->some View {
         HStack(spacing:8){
             Circle().fill(online ? orange : Color.secondary).frame(width:8,height:8)
             Text(online ? channel+" · "+(model.settings.height==2160 ? "4K":"\(model.settings.height)p")+" · \(model.settings.fps)" : model.paired ? "ПОШУК ПК":"НЕ ПІДКЛЮЧЕНО")
@@ -147,13 +147,13 @@ struct Home: View {
             icon("gearshape.fill","Налаштування"){sheet="Налаштування"}
             if model.paired {icon("xmark","Зупинити"){model.stop()}}
             else {icon("wifi","Підключення"){sheet="Підключення"}}
-        }.padding(.horizontal,16).padding(.vertical,6)
+        }.padding(.horizontal,wide ? 24:20).padding(.top,wide ? 22:14).padding(.bottom,8)
     }
     func welcome(_ compact:Bool)->some View {
         ViewThatFits(in:.vertical){
             instructions(compact)
             ScrollView {instructions(true)}
-        }.padding(.horizontal,24).frame(maxWidth:.infinity,maxHeight:.infinity)
+        }.padding(.horizontal,24).padding(.bottom,compact ? 14:30).frame(maxWidth:.infinity,maxHeight:.infinity)
     }
     func instructions(_ compact:Bool)->some View {
         VStack(spacing:compact ? 10:22){
@@ -195,38 +195,76 @@ struct Home: View {
                 icon("slider.horizontal.3","Керування камерою",true){tuning=true}
                 icon("viewfinder","Приховати кнопки"){hidden=true}
             }
-        }.padding(.bottom,10)
+        }.padding(.bottom,16)
+    }
+    private func card<Content:View>(_ title:String,_ symbol:String,@ViewBuilder content:()->Content)->some View {
+        VStack(alignment:.leading,spacing:16) {
+            HStack(spacing:11){
+                Image(systemName:symbol).font(.system(size:16,weight:.semibold)).foregroundStyle(orange)
+                    .frame(width:34,height:34).background(orange.opacity(0.12),in:Circle())
+                Text(title).font(.system(.headline,design:.rounded))
+                Spacer(minLength:0)
+            }
+            content()
+        }.padding(18).frame(maxWidth:.infinity,alignment:.leading)
+         .background(Color(white:0.145),in:RoundedRectangle(cornerRadius:24))
+         .overlay(RoundedRectangle(cornerRadius:24).stroke(.white.opacity(0.08),lineWidth:1))
+         .shadow(color:.black.opacity(0.18),radius:8,y:4)
+    }
+    private func actionRow(_ title:String,_ symbol:String,_ primary:Bool=false,_ action:@escaping ()->Void)->some View {
+        Button(action:action){
+            Label(title,systemImage:symbol).font(.subheadline.weight(.semibold))
+                .padding(.horizontal,8).padding(.vertical,8)
+                .frame(maxWidth:.infinity,minHeight:48)
+                .foregroundStyle(primary ? Color.black:Color.white)
+                .background(primary ? orange : Color.white.opacity(0.09),in:RoundedRectangle(cornerRadius:15))
+        }.buttonStyle(.plain)
+    }
+    private func choices(_ options:[String],_ current:String,_ select:@escaping (Int)->Void)->some View {
+        HStack(spacing:4){
+            ForEach(options.indices,id:\.self){i in
+                let active=options[i]==current
+                Button {select(i)} label:{
+                    Text(options[i]).font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
+                        .frame(maxWidth:.infinity,minHeight:44).contentShape(Rectangle())
+                        .foregroundStyle(active ? Color.black:Color.white.opacity(0.8))
+                        .background(active ? Color(white:0.84):Color.clear,in:Capsule())
+                }.buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected:[])
+            }
+        }.padding(4).background(Color.black.opacity(0.44),in:Capsule())
+         .animation(.easeOut(duration:0.16),value:current).sensoryFeedback(.selection,trigger:current)
     }
     private var menu:some View {
         NavigationStack {
-            Form {
+            ScrollView {
+                VStack(spacing:18){
                 if sheet=="Довідка" {
-                    Section("USB"){Text("Під’єднайте iPhone кабелем для даних. Підтвердьте довіру до ПК та виберіть USB на обох пристроях.")}
-                    Section("Wi-Fi"){Text("Підключіть обидва пристрої до однієї мережі. Дозвольте Camero доступ до локальної мережі й звірте код.")}
-                    Section("Під час передачі"){Text("Торкніться відео, щоб сховати або повернути кнопки. Для затемнення натисніть замок у Camero.")}
+                    card("USB","cable.connector"){Text("Під’єднайте iPhone кабелем для даних. Підтвердьте довіру до ПК та виберіть USB на обох пристроях.")}
+                    card("Wi-Fi","wifi"){Text("Підключіть обидва пристрої до однієї мережі. Дозвольте Camero доступ до локальної мережі й звірте код.")}
+                    card("Під час передачі","hand.tap"){Text("Торкніться відео, щоб сховати або повернути кнопки. Для затемнення натисніть замок у Camero.")}
                 } else {
-                    Section("Підключення"){
+                    card("Підключення","antenna.radiowaves.left.and.right"){
                         if model.paired {
                             Text(model.state)
                             if model.mode != .usb {Text(wifiAddress()).monospacedDigit()}
-                            Button("Зупинити",role:.destructive){sheet="";model.stop()}
+                            actionRow("Зупинити","stop.fill"){sheet="";model.stop()}
                         } else {
-                            Picker("Канал",selection:$model.mode){
-                                ForEach(LinkMode.allCases,id:\.self){m in Text(m.rawValue).tag(m)}
-                            }.pickerStyle(.segmented)
-                            Button("Підключити"){begin()}.disabled(connecting)
+                            choices(LinkMode.allCases.map(\.rawValue),model.mode.rawValue){model.mode=LinkMode.allCases[$0]}
+                            actionRow("Підключити","link",true){begin()}.disabled(connecting)
                         }
                     }
                     if sheet=="Налаштування" { preferences }
                 }
-            }.navigationTitle(sheet).navigationBarTitleDisplayMode(.inline)
+                }.frame(maxWidth:540).padding(.horizontal,20).padding(.top,16).padding(.bottom,30)
+                    .frame(maxWidth:.infinity)
+            }.background(Color(white:0.075)).navigationTitle(sheet).navigationBarTitleDisplayMode(.inline)
             .toolbar {ToolbarItem(placement:.confirmationAction){Button("Готово"){sheet=""}}}
         }.tint(orange)
     }
     @ViewBuilder private var preferences:some View {
-        Section("Відео"){
-            Button("Керування камерою"){sheet="";tuning=true}
-            if model.lenses.isEmpty { Text("Режими з’являться після підключення до ПК.").foregroundStyle(.secondary) }
+        card("Відео","video.fill"){
+            actionRow("Керування камерою","slider.horizontal.3"){sheet="";tuning=true}
+            if model.lenses.isEmpty { Text("Об’єктив, роздільність і частота кадрів з’являться після підключення.").font(.subheadline).foregroundStyle(.secondary).lineSpacing(3).fixedSize(horizontal:false,vertical:true) }
             else {
                 Picker("Об’єктив",selection:preference(\.lens)){
                     ForEach(model.lenses,id:\.self){l in Text(l=="front" ? "Передня":l=="wide" ? "Надширока":"Основна").tag(l)}
@@ -238,18 +276,19 @@ struct Home: View {
                     ForEach(model.rates,id:\.self){r in Text("\(r)").tag(r)}
                 }
             }
+            Divider()
             Toggle("Мікрофон",isOn:Binding(get:{model.settings.mic},set:{model.settings.mic=$0;model.sync()}))
             if !model.detail.isEmpty {Text(model.detail).font(.footnote)}
         }
-        Section("Профілі"){
-            Picker("Профіль",selection:$slot){ForEach(1...4,id:\.self){i in Text("\(i)").tag(i)}}.pickerStyle(.segmented).onChange(of:slot){_,_ in note=""}
-            Button("Зберегти"){UserDefaults.standard.set(try? JSONEncoder().encode(model.settings),forKey:"p\(slot)");note="Збережено"}
-            Button("Застосувати"){if let data=UserDefaults.standard.data(forKey:"p\(slot)"),let settings=try? JSONDecoder().decode(Settings.self,from:data){model.settings=settings;model.sync();note="Застосовано"}else{note="Порожній профіль"}}
+        card("Профілі","square.stack.3d.up"){
+            choices(["1","2","3","4"],String(slot)){slot=$0+1;note=""}
+            actionRow("Зберегти","square.and.arrow.down"){UserDefaults.standard.set(try? JSONEncoder().encode(model.settings),forKey:"p\(slot)");note="Збережено"}
+            actionRow("Застосувати","checkmark"){if let data=UserDefaults.standard.data(forKey:"p\(slot)"),let settings=try? JSONDecoder().decode(Settings.self,from:data){model.settings=settings;model.sync();note="Застосовано"}else{note="Порожній профіль"}}
             if !note.isEmpty {Text(note).font(.caption)}
         }
-        Section("Інтерфейс"){
+        card("Інтерфейс","slider.horizontal.3"){
             Toggle("Ховати кнопки через 5 с",isOn:$hideOverlay)
-            Button("Заводські налаштування",role:.destructive){reset=true}
+            actionRow("Заводські налаштування","arrow.counterclockwise"){reset=true}
                 .confirmationDialog("Скинути налаштування?",isPresented:$reset){Button("Скинути",role:.destructive){model.settings=Settings();model.sync();hideOverlay=false}}
             Text("Camero "+(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")+" · "+(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "")).font(.caption)
         }
@@ -335,7 +374,7 @@ struct Home: View {
                     }
                 if !model.dark && !tuning && (!online || !hidden) {
                     VStack(spacing:0) {
-                        header
+                        header(wide)
                         if online {
                             if !model.detail.isEmpty && !model.detail.contains("H.264") {
                                 Text(model.detail).font(.caption).padding(8).background(.thinMaterial,in:Capsule())
