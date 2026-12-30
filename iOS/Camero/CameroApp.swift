@@ -126,6 +126,9 @@ struct Home: View {
         sheet="";connecting=true
         Task {await model.connect();connecting=false}
     }
+    func preference<T>(_ key:WritableKeyPath<Settings,T>)->Binding<T> {
+        Binding(get:{model.settings[keyPath:key]},set:{model.settings[keyPath:key]=$0;model.sync()})
+    }
     private var header:some View {
         HStack(spacing:8){
             Circle().fill(online ? orange : Color.secondary).frame(width:8,height:8)
@@ -152,7 +155,7 @@ struct Home: View {
             Text(model.paired ? model.state:"Відкрийте Camero Studio на ПК").font(.headline)
             if model.paired {
                 Text("Звірте код на обох пристроях")
-                if model.mode != .usb {Text(wifiAddress()).monospacedDigit()}
+                if model.mode != .usb {TimelineView(.periodic(from:.now,by:3)){_ in Text(wifiAddress()).monospacedDigit()}}
                 pill("Зупинити"){model.stop()}
             } else {
                 Text("Під’єднайте iPhone через USB або виберіть Wi-Fi в меню підключення.").foregroundStyle(.secondary)
@@ -213,15 +216,15 @@ struct Home: View {
             Button("Керування камерою"){sheet="";tuning=true}
             if model.lenses.isEmpty { Text("Режими з’являться після підключення до ПК.").foregroundStyle(.secondary) }
             else {
-                Picker("Об’єктив",selection:$model.settings.lens){
+                Picker("Об’єктив",selection:preference(\.lens)){
                     ForEach(model.lenses,id:\.self){l in Text(l=="front" ? "Передня":l=="wide" ? "Надширока":"Основна").tag(l)}
-                }.onChange(of:model.settings.lens){_,_ in model.sync()}
-                Picker("Роздільність",selection:$model.settings.height){
+                }
+                Picker("Роздільність",selection:preference(\.height)){
                     ForEach(model.heights,id:\.self){h in Text(h==2160 ? "4K":"\(h)p").tag(h)}
-                }.onChange(of:model.settings.height){_,_ in model.sync()}
-                Picker("Кадри за секунду",selection:$model.settings.fps){
+                }
+                Picker("Кадри за секунду",selection:preference(\.fps)){
                     ForEach(model.rates,id:\.self){r in Text("\(r)").tag(r)}
-                }.onChange(of:model.settings.fps){_,_ in model.sync()}
+                }
             }
             Toggle("Мікрофон",isOn:Binding(get:{model.settings.mic},set:{model.settings.mic=$0;model.sync()}))
             if !model.detail.isEmpty {Text(model.detail).font(.footnote)}
@@ -265,8 +268,10 @@ struct Home: View {
                         if auto {manual(value)}else{model.settings.autoKeys.append(s.0);model.sync()}
                     }
                     pill("↺"){
-                        manual(Settings()[keyPath:s.2])
-                        if s.0 != "zoom" {model.settings.autoKeys.append(s.0);model.sync()}
+                        model.settings[keyPath:s.2]=Settings()[keyPath:s.2]
+                        model.settings.autoKeys.removeAll{$0==s.0}
+                        if s.0 != "zoom" {model.settings.autoKeys.append(s.0)}
+                        model.sync()
                     }
                 }
                 GeometryReader{g in
@@ -291,11 +296,11 @@ struct Home: View {
                 Color(white:0.075).ignoresSafeArea()
                 if online {
                     Preview(session:model.capture.session).ignoresSafeArea()
-                    Color.clear.contentShape(Rectangle()).onTapGesture {
+                    Color.clear.ignoresSafeArea().contentShape(Rectangle()).onTapGesture {
+                        if tuning { tuning=false } else { hidden.toggle() }
                     }
-                if tuning { tuning=false } else { hidden.toggle() }
-                    }
-                    if tuning {
+                }
+                if tuning {
                         ScrollView { controls.padding(14) }
                             .frame(width:wide ? min(370,g.size.width*0.54):nil,height:wide ? nil:min(352,g.size.height*0.78))
                             .background(.thickMaterial,in:RoundedRectangle(cornerRadius:24))
