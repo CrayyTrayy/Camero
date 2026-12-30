@@ -262,6 +262,11 @@ struct Home: View {
         }.tint(orange)
     }
     @ViewBuilder private var preferences:some View {
+        videoCard
+        profileCard
+        appearanceCard
+    }
+    private var videoCard:some View {
         card("Відео","video.fill"){
             actionRow("Керування камерою","slider.horizontal.3"){sheet="";tuning=true}
             if model.lenses.isEmpty { Text("Об’єктив, роздільність і частота кадрів з’являться після підключення.").font(.subheadline).foregroundStyle(.secondary).lineSpacing(3).fixedSize(horizontal:false,vertical:true) }
@@ -277,20 +282,30 @@ struct Home: View {
                 }
             }
             Divider()
-            Toggle("Мікрофон",isOn:Binding(get:{model.settings.mic},set:{model.settings.mic=$0;model.sync()}))
+            Toggle("Мікрофон",isOn:preference(\.mic))
             if !model.detail.isEmpty {Text(model.detail).font(.footnote)}
         }
+    }
+    private var profileCard:some View {
         card("Профілі","square.stack.3d.up"){
             choices(["1","2","3","4"],String(slot)){slot=$0+1;note=""}
             actionRow("Зберегти","square.and.arrow.down"){UserDefaults.standard.set(try? JSONEncoder().encode(model.settings),forKey:"p\(slot)");note="Збережено"}
             actionRow("Застосувати","checkmark"){if let data=UserDefaults.standard.data(forKey:"p\(slot)"),let settings=try? JSONDecoder().decode(Settings.self,from:data){model.settings=settings;model.sync();note="Застосовано"}else{note="Порожній профіль"}}
             if !note.isEmpty {Text(note).font(.caption)}
         }
+    }
+    private var versionText:String {
+        let info = Bundle.main.infoDictionary
+        let version = info?["CFBundleShortVersionString"] as? String ?? ""
+        let build = info?["CFBundleVersion"] as? String ?? ""
+        return "Camero "+version+" · "+build
+    }
+    private var appearanceCard:some View {
         card("Інтерфейс","slider.horizontal.3"){
             Toggle("Ховати кнопки через 5 с",isOn:$hideOverlay)
             actionRow("Заводські налаштування","arrow.counterclockwise"){reset=true}
                 .confirmationDialog("Скинути налаштування?",isPresented:$reset){Button("Скинути",role:.destructive){model.settings=Settings();model.sync();hideOverlay=false}}
-            Text("Camero "+(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")+" · "+(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "")).font(.caption)
+            Text(versionText).font(.caption).foregroundStyle(.secondary)
         }
     }
     func manual(_ x:Double){
