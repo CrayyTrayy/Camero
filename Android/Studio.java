@@ -70,8 +70,18 @@ final class Studio {
         p.setStrokeWidth(2.4f);for(int r=6;r<=16;r+=5)c.drawArc(23-r,31-r,23+r,31+r,224,92,false,p);
         p.setStyle(Paint.Style.FILL);c.drawCircle(23,31,1.9f,p);break;
       case "gear":
-        c.drawCircle(23,23,8,p);c.drawCircle(23,23,3,p);p.setStrokeWidth(4);
-        for(int i=0;i<8;i++){c.drawLine(23,14,23,12,p);c.rotate(45,23,23);}break;
+        Path gear=new Path();gear.setFillType(Path.FillType.EVEN_ODD);
+        for(int i=0;i<8;i++){
+          for(int j=0;j<4;j++){
+            double theta=Math.toRadians(45*i+new int[]{-15,-9,9,15}[j]);
+            float radius=j==0||j==3?9:12;
+            float x=23+radius*(float)Math.cos(theta),y=23+radius*(float)Math.sin(theta);
+            if(i==0&&j==0)gear.moveTo(x,y);else gear.lineTo(x,y);
+          }
+        }
+        gear.close();gear.addCircle(23,23,4.4f,Path.Direction.CW);
+        p.setStyle(Paint.Style.FILL_AND_STROKE);p.setStrokeJoin(Paint.Join.ROUND);p.setStrokeWidth(.9f);
+        c.drawPath(gear,p);break;
       case "mic":case "mute":
         c.drawRoundRect(19,12,27,26,4,4,p);c.drawArc(15,14,31,30,0,180,false,p);c.drawLine(23,30,23,34,p);
         if(s.equals("mute"))c.drawLine(12,12,34,34,p);break;
@@ -105,8 +115,7 @@ final class Studio {
       protected void onDraw(Canvas c){
         Paint p=new Paint(1);p.setColor(0xff999999);p.setStrokeWidth(d(4));p.setStyle(Paint.Style.STROKE);
         c.scale(getWidth()/76f,getHeight()/56f);p.setStrokeWidth(4);
-        c.drawRoundRect(5,6,61,48,5,5,p);p.setColor(0xff181818);p.setStyle(Paint.Style.FILL);c.drawRoundRect(42,15,74,54,8,8,p);
-        p.setColor(0xff999999);p.setStyle(Paint.Style.STROKE);c.drawRoundRect(46,19,71,50,4,4,p);c.drawLine(55,45,62,45,p);
+        c.save();c.clipOutRect(40,13,76,56);c.drawRoundRect(5,6,61,48,5,5,p);c.restore();c.drawRoundRect(46,19,71,50,4,4,p);c.drawLine(55,45,62,45,p);
       }};
     home.addView(devices,new LinearLayout.LayoutParams(d(76),d(56)));
     headline=text("Відкрийте Camero Studio на ПК",19,-1);headline.setTypeface(Typeface.DEFAULT_BOLD);add(home,headline,12);
